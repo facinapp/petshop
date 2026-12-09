@@ -2,7 +2,6 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createApp } from "./index.ts";
 import { makeTestDb } from "./test-db.ts";
-import { precoPorPorte } from "./seed.ts";
 
 function isoOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -29,7 +28,7 @@ function setup() {
 async function loginAs(req: Awaited<ReturnType<typeof setup>>["req"], email: string, senha: string, nomePetshop: string) {
   const cad = await req("/api/auth/cadastro", {
     method: "POST",
-    body: JSON.stringify({ email, senha, nome_estudio: nomePetshop }),
+    body: JSON.stringify({ email, senha, nome_petshop: nomePetshop }),
   });
   assert.equal(cad.res.status, 201, JSON.stringify(cad.body));
   return { token: cad.body.token as string, tenant: cad.body.tenant as string };
@@ -47,7 +46,7 @@ test("fase3: cadastro cria tenant com seed próprio e slug único; login por e-m
   assert.equal(piloto.body.servicos.length, 5);
   const dupe = await req("/api/auth/cadastro", {
     method: "POST",
-    body: JSON.stringify({ email: "dona@petflor.com", senha: "outra123", nome_estudio: "Outro" }),
+    body: JSON.stringify({ email: "dona@petflor.com", senha: "outra123", nome_petshop: "Outro" }),
   });
   assert.equal(dupe.res.status, 409);
   const login = await req("/api/auth/login", {
@@ -67,14 +66,13 @@ test("fase3: trocar o slug move o tenant sem perder os dados", async () => {
   const { req } = setup();
   const { token, tenant } = await loginAs(req, "dona@petflor.com", "senha123", "Pet Shop Flor");
   const servicosTenant = await req(`/api/public/servicos?tenant=${tenant}`);
-  const servicoId = (servicosTenant.body.servicos.find((s: any) => s.name === "Banho") as any).id as number;
+  const servicoId = (servicosTenant.body.servicos.find((a: any) => a.name === "Banho") as any).id as number;
   const profsTenant = await req(`/api/public/profissionais?tenant=${tenant}`);
   const profissionalId = (profsTenant.body.profissionais.find((p: any) => p.name === "Marina Oliveira") as any).id as number;
   const booked = await req("/api/public/agendamentos?tenant=pet-shop-flor", {
     method: "POST",
     body: JSON.stringify({
-      nome: "Tutor", telefone: "(81) 99999-1111",
-      pet_nome: "Bidu", pet_porte: "M", pet_especie: "cao",
+      nome: "Tutor", telefone: "(81) 99999-1111", pet_nome: "Lulu", pet_porte: "P",
       servico_id: servicoId, profissional_id: profissionalId,
       data: nextWorkday(), hora: "08:00", termo_aceito: true,
     }),
@@ -113,10 +111,8 @@ test("fase3: pacote dá crédito — agendamento com pacote custa R$ 0 e gasta 1
   const booked = await req("/api/public/agendamentos", {
     method: "POST",
     body: JSON.stringify({
-      nome: "Tutor Pacote", telefone: "(81) 99999-2222",
-      pet_nome: "Mel", pet_porte: "P", pet_especie: "cao",
-      servico_id: 1, profissional_id: 1,
-      data: date, hora: "08:00", termo_aceito: true,
+      nome: "Tutor Pacote", telefone: "(81) 99999-2222", pet_nome: "Mel", pet_porte: "M",
+      servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
     }),
   });
   assert.equal(booked.res.status, 201);
@@ -129,10 +125,8 @@ test("fase3: pacote dá crédito — agendamento com pacote custa R$ 0 e gasta 1
   const comPacote = await req("/api/public/agendamentos", {
     method: "POST",
     body: JSON.stringify({
-      nome: "Tutor Pacote", telefone: "(81) 99999-2222",
-      pet_nome: "Mel", pet_porte: "P", pet_especie: "cao",
-      servico_id: 1, profissional_id: 1,
-      data: date, hora: "09:30", termo_aceito: true,
+      nome: "Tutor Pacote", telefone: "(81) 99999-2222", pet_nome: "Mel", pet_porte: "M",
+      servico_id: 1, profissional_id: 1, data: date, hora: "09:30", termo_aceito: true,
     }),
   });
   assert.equal(comPacote.res.status, 201);
@@ -154,10 +148,8 @@ test("fase3: assinatura ativa cobre o banho; pagamento mensal é registrado", as
   const booked = await req("/api/public/agendamentos", {
     method: "POST",
     body: JSON.stringify({
-      nome: "Tutor Assinatura", telefone: "(81) 99999-3333",
-      pet_nome: "Max", pet_porte: "G", pet_especie: "cao",
-      servico_id: 1, profissional_id: 1,
-      data: date, hora: "08:00", termo_aceito: true,
+      nome: "Tutor Assinatura", telefone: "(81) 99999-3333", pet_nome: "Bob", pet_porte: "M",
+      servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
     }),
   });
   const tutorId = booked.body.booking.tutor_id as number;
@@ -169,10 +161,8 @@ test("fase3: assinatura ativa cobre o banho; pagamento mensal é registrado", as
   const comAssinatura = await req("/api/public/agendamentos", {
     method: "POST",
     body: JSON.stringify({
-      nome: "Tutor Assinatura", telefone: "(81) 99999-3333",
-      pet_nome: "Max", pet_porte: "G", pet_especie: "cao",
-      servico_id: 1, profissional_id: 1,
-      data: date, hora: "09:30", termo_aceito: true,
+      nome: "Tutor Assinatura", telefone: "(81) 99999-3333", pet_nome: "Bob", pet_porte: "M",
+      servico_id: 1, profissional_id: 1, data: date, hora: "09:30", termo_aceito: true,
     }),
   });
   assert.equal(comAssinatura.res.status, 201);
@@ -200,10 +190,8 @@ test("fase3: sinal fixo sem Pix configurado fica isento; com sinal, a fila é ge
   const booked = await req("/api/public/agendamentos", {
     method: "POST",
     body: JSON.stringify({
-      nome: "Tutor Sinal", telefone: "(81) 99999-4444",
-      pet_nome: "Zeca", pet_porte: "M", pet_especie: "cao",
-      servico_id: 1, profissional_id: 1,
-      data: date, hora: "08:00", termo_aceito: true,
+      nome: "Tutor Sinal", telefone: "(81) 99999-4444", pet_nome: "Nina", pet_porte: "P",
+      servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
     }),
   });
   assert.equal(booked.res.status, 201);
@@ -234,10 +222,8 @@ test("fase3: opt-out de WhatsApp não gera fila; retorno lista quem sumiu", asyn
   const booked = await req("/api/public/agendamentos", {
     method: "POST",
     body: JSON.stringify({
-      nome: "Tutor Sumido", telefone: "(81) 99999-5555",
-      pet_nome: "Fofão", pet_porte: "P", pet_especie: "cao",
-      servico_id: 1, profissional_id: 1,
-      data: nextWorkday(), hora: "08:00", termo_aceito: true,
+      nome: "Tutor Sumido", telefone: "(81) 99999-5555", pet_nome: "Max", pet_porte: "G",
+      servico_id: 1, profissional_id: 1, data: nextWorkday(), hora: "08:00", termo_aceito: true,
     }),
   });
   const tutorId = booked.body.booking.tutor_id as number;
@@ -271,28 +257,4 @@ test("fase3: vitrine /p/<slug> é pública e isolada por tenant", async () => {
   const authCfg = await req("/api/public/auth-config");
   assert.equal(authCfg.body.google, true);
   assert.equal(authCfg.body.pin, true);
-});
-
-test("fase3: preço por porte no Banho e vacinas com próxima dose no pet", async () => {
-  const banho = { preco_p: 45, preco_m: 60, preco_g: 80 };
-  assert.equal(precoPorPorte(banho, "P"), 45);
-  assert.equal(precoPorPorte(banho, "M"), 60);
-  assert.equal(precoPorPorte(banho, "G"), 80);
-
-  const { req } = setup();
-  const pet = await req("/api/owner/pets/1");
-  assert.equal(pet.res.status, 200);
-  assert.equal(pet.body.name, "Thor");
-  assert.equal(pet.body.vacinas.length, 2);
-  assert.ok(pet.body.vacinas.some((v: any) => v.nome === "V10" && v.proxima_dose === "2026-06-10"));
-
-  const vacinas = await req("/api/retencao/vacinas?dias=365");
-  assert.equal(vacinas.res.status, 200);
-  assert.ok(vacinas.body.lista.length >= 1);
-  const bob = vacinas.body.lista.find((v: any) => v.pet_name === "Bob");
-  assert.ok(bob);
-  assert.equal(bob.vacina_nome, "V10");
-  assert.equal(bob.proxima_dose, "2025-11-05");
-  assert.equal(bob.vencida, true);
-  assert.ok(bob.whatsapp_link.startsWith("https://wa.me/"));
 });

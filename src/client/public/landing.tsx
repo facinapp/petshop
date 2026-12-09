@@ -1,4 +1,4 @@
-/** Landing do pet shop piloto — serviços, profissionais e entrada do agendamento. */
+/** Landing do pet shop — vitrine pública + entrada do agendamento. */
 import { useEffect, useState } from "preact/hooks";
 import { api, type Servico, type Profissional } from "../api";
 
@@ -7,14 +7,14 @@ function formatBRL(value: number): string {
 }
 
 export function Landing() {
-  const [nomeLoja, setNomeLoja] = useState("Pet Shop Piloto");
+  const [nome, setNome] = useState("Pet Shop Piloto");
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [profissionais, setProfissionais] = useState<Profissional[]>([]);
   const [erro, setErro] = useState("");
 
   useEffect(() => {
     api<{ nome: string }>("GET", "/api/public/loja")
-      .then((d) => setNomeLoja(d.nome || "Pet Shop Piloto"))
+      .then((d) => setNome(d.nome || "Pet Shop Piloto"))
       .catch(() => {});
     api<{ servicos: Servico[] }>("GET", "/api/public/servicos")
       .then((d) => setServicos(d.servicos))
@@ -28,11 +28,9 @@ export function Landing() {
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
       <header style={{ padding: "24px 0 8px" }}>
         <p style={{ margin: 0, fontWeight: 700, fontSize: 28, color: "#12663D", letterSpacing: "-0.02em" }}>facin</p>
-        <h1 style={{ margin: "12px 0 8px", fontSize: 32, lineHeight: 1.15, letterSpacing: "-0.02em" }}>
-          Banho e tosa com hora marcada
-        </h1>
+        <h1 style={{ margin: "12px 0 8px", fontSize: 32, lineHeight: 1.15, letterSpacing: "-0.02em" }}>Banho e tosa no horário certo</h1>
         <p style={{ margin: 0, color: "#4A4640", fontSize: 17 }}>
-          {nomeLoja}. Escolha o serviço, o horário e os dados do pet. Tudo no celular, sem cadastro.
+          Escolha o serviço, o profissional e o horário do seu pet. Sem app, sem cadastro.
         </p>
       </header>
 
@@ -49,47 +47,40 @@ export function Landing() {
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
             <div>
               <p style={{ margin: 0, fontWeight: 600, fontSize: 17 }}>{s.name}</p>
-              {s.description && (
-                <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{s.description}</p>
-              )}
+              <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{s.description}</p>
               <p style={{ margin: "8px 0 0", color: "#57534C", fontSize: 14 }}>
-                {s.duration} min
+                {s.duration} min · porte P {formatBRL(s.preco_p)} · M {formatBRL(s.preco_m)} · G {formatBRL(s.preco_g)}
               </p>
             </div>
-            <div style={{ textAlign: "right" }}>
-              <p style={{ margin: 0, color: "#57534C", fontSize: 12 }}>a partir de</p>
-              <p class="font-mono" style={{ margin: "2px 0 0", fontWeight: 700, whiteSpace: "nowrap" }}>
-                {formatBRL(s.preco_a_partir)}
-              </p>
-            </div>
+            <p class="font-mono" style={{ margin: 0, fontWeight: 700, whiteSpace: "nowrap" }}>
+              a partir de {formatBRL(s.preco_a_partir ?? s.preco_p)}
+            </p>
           </div>
         </div>
       ))}
 
       <h2 style={{ fontSize: 20, margin: "28px 0 12px" }}>Profissionais</h2>
-      {profissionais.length === 0 && <p style={{ color: "#57534C" }}>Equipe em breve.</p>}
-      {profissionais.map((prof) => (
-        <div key={prof.id} class="card" style={{ marginBottom: 12 }}>
-          <p style={{ margin: 0, fontWeight: 600 }}>{prof.name}</p>
-          {prof.title && (
-            <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{prof.title}</p>
-          )}
+      {profissionais.map((p) => (
+        <div key={p.id} class="card" style={{ marginBottom: 12 }}>
+          <p style={{ margin: 0, fontWeight: 600 }}>{p.name}</p>
+          <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{p.title}</p>
         </div>
       ))}
 
       <div class="card" style={{ marginTop: 28, background: "#E3F1EA", border: "none" }}>
-        <p style={{ margin: 0, fontWeight: 600 }}>Preço visível antes de confirmar</p>
+        <p style={{ margin: 0, fontWeight: 600 }}>O preço muda com o porte.</p>
         <p style={{ margin: "6px 0 0", color: "#4A4640", fontSize: 15 }}>
-          O valor depende do porte do pet. Você vê o preço a partir na lista e confirma no agendamento.
+          Banho, tosa e combo mostram o valor de P, M e G. Você agenda sabendo quanto paga.
         </p>
       </div>
 
       <footer style={{ marginTop: 32, paddingTop: 16, borderTop: "1px solid #D4CEC2", color: "#57534C", fontSize: 14 }}>
-        <p style={{ margin: 0 }}>
-          petshop.facin.app é a plataforma de agendamento e gestão para pet shops.
-        </p>
+        <p style={{ margin: 0 }}>petshop.facin.app é a plataforma de agendamento e gestão para pet shops.</p>
+        <p style={{ margin: "4px 0 0" }}>{nome}</p>
         <p style={{ margin: "8px 0 0" }}>
           <a href="/privacidade" style={{ color: "#12663D" }}>Política de Privacidade</a>
+          {" · "}
+          <a href="/painel" style={{ color: "#12663D" }}>Painel do dono</a>
         </p>
       </footer>
     </div>

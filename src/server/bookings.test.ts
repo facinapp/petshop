@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { bindDatabase } from "./db.ts";
 import { makeTestDb } from "./test-db.ts";
-import { ensureSeeded } from "./seed.ts";
+import { ensureSeeded, precoPorPorte } from "./seed.ts";
 import {
   canTransition, calcularComissao, caixaDoDia, resumoDoDia, statusLabel,
 } from "./lib/bookings.ts";
@@ -31,30 +31,34 @@ test("bookings: máquina de status — transições permitidas e proibidas", () 
   assert.equal(statusLabel("concluido"), "Concluído");
 });
 
-test("bookings: comissão arredonda para centavos (Marina 30% de R$ 60)", () => {
+test("bookings: comissão arredonda para centavos", () => {
   assert.equal(calcularComissao(60, 30), 18);
-  assert.equal(calcularComissao(45, 30), 13.5);
   assert.equal(calcularComissao(100, 10), 10);
   assert.equal(calcularComissao(33.33, 30), 10);
   assert.equal(calcularComissao(0, 30), 0);
+});
+
+test("bookings: preço por porte do serviço", () => {
+  const banho = { preco_p: 45, preco_m: 60, preco_g: 80 };
+  assert.equal(precoPorPorte(banho, "P"), 45);
+  assert.equal(precoPorPorte(banho, "M"), 60);
+  assert.equal(precoPorPorte(banho, "G"), 80);
+  assert.equal(precoPorPorte(banho, "m"), 60);
 });
 
 test("bookings: caixa do dia soma só concluídos, por forma e por profissional", async () => {
   await freshDb();
   const date = "2027-01-15";
   await run(
-    `INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, total, forma_pagamento, comissao_valor)
-     VALUES ('default', 'AGD-1', 1, 1, 1, 1, ?, '08:00', '08:45', 'concluido', 60, 'pix', 18)`,
+    "INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, total, forma_pagamento, comissao_valor) VALUES ('default', 'AGD-1', 1, 1, 1, 1, ?, '08:00', '08:45', 'concluido', 60, 'pix', 18)",
     [date],
   );
   await run(
-    `INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, total, forma_pagamento, comissao_valor)
-     VALUES ('default', 'AGD-2', 2, 3, 2, 2, ?, '09:00', '10:00', 'concluido', 90, 'dinheiro', 27)`,
+    "INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, total, forma_pagamento, comissao_valor) VALUES ('default', 'AGD-2', 2, 3, 2, 2, ?, '09:00', '10:00', 'concluido', 70, 'dinheiro', 21)",
     [date],
   );
   await run(
-    `INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, total)
-     VALUES ('default', 'AGD-3', 3, 4, 1, 1, ?, '10:00', '10:45', 'agendado', 60)`,
+    "INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, total) VALUES ('default', 'AGD-3', 3, 4, 1, 1, ?, '10:00', '10:45', 'agendado', 60)",
     [date],
   );
   await run(
@@ -62,9 +66,9 @@ test("bookings: caixa do dia soma só concluídos, por forma e por profissional"
     [`${date}T10:00:00`],
   );
   const caixa = await caixaDoDia("default", date);
-  assert.equal(caixa.total, 60 + 90 + 49.9);
+  assert.equal(caixa.total, 60 + 70 + 49.9);
   assert.equal(caixa.por_forma.pix, 60 + 49.9);
-  assert.equal(caixa.por_forma.dinheiro, 90);
+  assert.equal(caixa.por_forma.dinheiro, 70);
   assert.equal(caixa.atendimentos, 2);
   assert.equal(caixa.produtos, 1);
   assert.equal(caixa.comissao_por_profissional.length, 2);

@@ -2,7 +2,7 @@
 import { useState } from "preact/hooks";
 import { api, setToken } from "../api";
 
-export function LoginView(props: { onLogin: (tenant: string) => void }) {
+export function LoginView(props: { onLogin: () => void }) {
   const [modo, setModo] = useState<"pin" | "conta">("pin");
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
@@ -22,7 +22,7 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
       }
       const d = await api<{ token: string; tenant: string }>("POST", "/api/owner/login", { pin });
       setToken(d.token, d.tenant);
-      props.onLogin(d.tenant);
+      props.onLogin();
     } catch (e) {
       const msg = (e as Error).message;
       if (msg.includes("Nenhum PIN criado")) {
@@ -46,7 +46,7 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
         : { email, senha };
       const d = await api<{ token: string; tenant: string }>("POST", path, body);
       setToken(d.token, d.tenant);
-      props.onLogin(d.tenant);
+      props.onLogin();
     } catch (e) {
       setErro((e as Error).message);
     } finally {
@@ -128,7 +128,7 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
               <input
                 id="nome-petshop"
                 class="field"
-                placeholder="Ex.: Banho & Tosa da Maria"
+                placeholder="Ex.: Banho e Tosa da Maria"
                 value={nomePetshop}
                 onInput={(e) => setNomePetshop((e.target as HTMLInputElement).value)}
               />

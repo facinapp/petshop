@@ -1,4 +1,4 @@
-/** Cliente HTTP do facin pet shop (fetch + JSON). */
+/** Cliente HTTP mínimo do facin-petshop (fetch + JSON). */
 
 const TOKEN_KEY = "facin_token";
 const TENANT_KEY = "facin_tenant";
@@ -16,7 +16,7 @@ export function setToken(token: string | null, tenant?: string): void {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
     if (tenant) localStorage.setItem(TENANT_KEY, tenant);
-  } catch { /* sem storage */ }
+  } catch { /* sem storage — segue sem sessão */ }
 }
 
 export function getTenant(): string | null {
@@ -95,23 +95,6 @@ export interface Vacina {
   nome: string;
   aplicada_em: string;
   proxima_dose: string;
-  observacoes?: string;
-}
-
-export interface VacinaAlerta {
-  vacina_id: number;
-  pet_id: number;
-  pet_name: string;
-  tutor_id: number;
-  tutor_name: string;
-  tutor_phone: string;
-  vacina_nome: string;
-  aplicada_em: string;
-  proxima_dose: string;
-  dias_para_dose: number;
-  vencida: boolean;
-  mensagem?: string;
-  whatsapp_link?: string;
 }
 
 export interface Produto {
@@ -186,6 +169,22 @@ export interface RetornoItem {
   pet_name: string;
   ultima_visita: string;
   dias_sem_visita: number;
-  mensagem?: string;
-  whatsapp_link?: string;
+  mensagem: string;
+  whatsapp_link: string;
+}
+
+export interface VacinaAlerta {
+  vacina_id: number;
+  pet_id: number;
+  pet_name: string;
+  tutor_id: number;
+  tutor_name: string;
+  tutor_phone: string;
+  vacina_nome: string;
+  aplicada_em: string;
+  proxima_dose: string;
+  dias_para_dose: number;
+  vencida: boolean;
+  mensagem: string;
+  whatsapp_link: string;
 }

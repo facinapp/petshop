@@ -1,4 +1,4 @@
-/** Página pública de um pet shop — /p/&lt;slug&gt;. */
+/** Página pública de um pet shop — /p/<slug>. Um link por empresa. */
 import { useEffect, useState } from "preact/hooks";
 import { api, type Servico, type Profissional } from "../api";
 
@@ -34,7 +34,7 @@ export function Vitrine() {
           {nome || "Pet shop"}
         </h1>
         <p style={{ margin: 0, color: "#4A4640", fontSize: 17 }}>
-          Agende banho e tosa: serviço, horário e dados do pet. Sem aplicativo, sem cadastro.
+          Escolha o serviço, o profissional e o horário do seu pet.
         </p>
       </header>
 
@@ -51,35 +51,28 @@ export function Vitrine() {
           <div style={{ display: "flex", justifyContent: "space-between", gap: 12 }}>
             <div>
               <p style={{ margin: 0, fontWeight: 600, fontSize: 17 }}>{s.name}</p>
-              {s.description && (
-                <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{s.description}</p>
-              )}
-              <p style={{ margin: "8px 0 0", color: "#57534C", fontSize: 14 }}>{s.duration} min</p>
-            </div>
-            <div style={{ textAlign: "right" }}>
-              <p style={{ margin: 0, color: "#57534C", fontSize: 12 }}>a partir de</p>
-              <p class="font-mono" style={{ margin: "2px 0 0", fontWeight: 700, whiteSpace: "nowrap" }}>
-                {formatBRL(s.preco_a_partir)}
+              <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{s.description}</p>
+              <p style={{ margin: "8px 0 0", color: "#57534C", fontSize: 14 }}>
+                {s.duration} min · a partir de {formatBRL(s.preco_a_partir ?? s.preco_p)}
               </p>
             </div>
+            <p class="font-mono" style={{ margin: 0, fontWeight: 700, whiteSpace: "nowrap" }}>
+              {formatBRL(s.preco_a_partir ?? s.preco_p)}
+            </p>
           </div>
         </div>
       ))}
 
       <h2 style={{ fontSize: 20, margin: "28px 0 12px" }}>Profissionais</h2>
-      {profissionais.map((prof) => (
-        <div key={prof.id} class="card" style={{ marginBottom: 12 }}>
-          <p style={{ margin: 0, fontWeight: 600 }}>{prof.name}</p>
-          {prof.title && (
-            <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{prof.title}</p>
-          )}
+      {profissionais.map((p) => (
+        <div key={p.id} class="card" style={{ marginBottom: 12 }}>
+          <p style={{ margin: 0, fontWeight: 600 }}>{p.name}</p>
+          <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 14 }}>{p.title}</p>
         </div>
       ))}
 
       <footer style={{ marginTop: 32, paddingTop: 16, borderTop: "1px solid #D4CEC2", color: "#57534C", fontSize: 14 }}>
-        <p style={{ margin: 0 }}>
-          petshop.facin.app é a plataforma de agendamento e gestão para pet shops.
-        </p>
+        <p style={{ margin: 0 }}>petshop.facin.app é a plataforma de agendamento e gestão para pet shops.</p>
         <p style={{ margin: "8px 0 0" }}>
           <a href="/privacidade" style={{ color: "#12663D" }}>Política de Privacidade</a>
         </p>
