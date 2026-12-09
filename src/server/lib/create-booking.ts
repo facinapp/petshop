@@ -10,7 +10,7 @@
  * conforme as configurações (sem FACIN_PIX_CHAVE, o agendamento segue com
  * sinal_status=isento).
  */
-import { get, run } from "../db.ts";
+import { get, query, run } from "../db.ts";
 import { digitsOnly, isValidDateBR, isValidTimeBR, isValidPhoneBR, minutesToTime } from "../../shared/format.ts";
 import { nextBookingIdentifier } from "./identifiers.ts";
 import { getSettings, horarioDoDia, isFolga, type Settings } from "./settings.ts";
