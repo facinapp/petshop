@@ -1,13 +1,13 @@
-/** Login do dono — PIN (teclado numérico) ou conta (Google / e-mail e senha). */
+/** Login do dono — PIN ou conta (e-mail e senha). */
 import { useState } from "preact/hooks";
 import { api, setToken } from "../api";
 
-export function LoginView(props: { onLogin: (tenant: string) => void }) {
+export function LoginView(props: { onLogin: () => void }) {
   const [modo, setModo] = useState<"pin" | "conta">("pin");
   const [pin, setPin] = useState("");
   const [email, setEmail] = useState("");
   const [senha, setSenha] = useState("");
-  const [nomeEstudio, setNomeEstudio] = useState("");
+  const [nomePetshop, setNomePetshop] = useState("");
   const [cadastro, setCadastro] = useState(false);
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
@@ -22,7 +22,7 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
       }
       const d = await api<{ token: string; tenant: string }>("POST", "/api/owner/login", { pin });
       setToken(d.token, d.tenant);
-      props.onLogin(d.tenant);
+      props.onLogin();
     } catch (e) {
       const msg = (e as Error).message;
       if (msg.includes("Nenhum PIN criado")) {
@@ -42,11 +42,11 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
     try {
       const path = cadastro ? "/api/auth/cadastro" : "/api/auth/login";
       const body = cadastro
-        ? { email, senha, nome_estudio: nomeEstudio }
+        ? { email, senha, nome_petshop: nomePetshop }
         : { email, senha };
       const d = await api<{ token: string; tenant: string }>("POST", path, body);
       setToken(d.token, d.tenant);
-      props.onLogin(d.tenant);
+      props.onLogin();
     } catch (e) {
       setErro((e as Error).message);
     } finally {
@@ -59,7 +59,7 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
       <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 4px" }}>facin</p>
       <h1 style={{ fontSize: 28, margin: "0 0 4px" }}>Painel do dono</h1>
       <p style={{ color: "#57534C", margin: "0 0 20px" }}>
-        Entre com o PIN do estúdio ou com a sua conta.
+        Entre com o PIN da loja ou com a sua conta.
       </p>
 
       <div style={{ display: "flex", gap: 8, marginBottom: 20 }}>
@@ -124,13 +124,13 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
         <div>
           {cadastro && (
             <div style={{ marginBottom: 16 }}>
-              <label class="label" htmlFor="nome-estudio">Nome do estúdio</label>
+              <label class="label" htmlFor="nome-petshop">Nome do pet shop</label>
               <input
-                id="nome-estudio"
+                id="nome-petshop"
                 class="field"
-                placeholder="Ex.: Estúdio Yoga Flor"
-                value={nomeEstudio}
-                onInput={(e) => setNomeEstudio((e.target as HTMLInputElement).value)}
+                placeholder="Ex.: Banho e Tosa da Maria"
+                value={nomePetshop}
+                onInput={(e) => setNomePetshop((e.target as HTMLInputElement).value)}
               />
             </div>
           )}
@@ -164,13 +164,13 @@ export function LoginView(props: { onLogin: (tenant: string) => void }) {
             style={{ background: "none", border: "none", color: "#12663D", fontWeight: 600, marginTop: 16, cursor: "pointer", width: "100%" }}
             onClick={() => { setCadastro(!cadastro); setErro(""); }}
           >
-            {cadastro ? "Já tenho conta" : "Criar conta do estúdio"}
+            {cadastro ? "Já tenho conta" : "Criar conta da loja"}
           </button>
         </div>
       )}
 
       <p style={{ marginTop: 24, textAlign: "center", color: "#57534C", fontSize: 14 }}>
-        <a href="/" style={{ color: "#12663D" }}>Voltar para a página do estúdio</a>
+        <a href="/" style={{ color: "#12663D" }}>Voltar para a página da loja</a>
       </p>
     </div>
   );

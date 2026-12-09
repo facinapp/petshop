@@ -19,7 +19,7 @@ export const PRIVACIDADE_HTML = `<!doctype html>
     margin: 0;
     background: #F4F1EA;
     color: #181715;
-    font-family: Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-family: Outfit, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
     line-height: 1.6;
   }
   main { max-width: 40rem; margin: 0 auto; padding: 2.5rem 1.25rem 3rem; }
@@ -43,28 +43,28 @@ export const PRIVACIDADE_HTML = `<!doctype html>
 <main>
   <p class="marca">facin.app</p>
   <h1>Política de Privacidade</h1>
-  <p>estudio.facin.app é a plataforma de agendamento e gestão para estúdios.</p>
+  <p>petshop.facin.app é a plataforma de agendamento e gestão para pet shops.</p>
 
   <h2>Dados que coletamos</h2>
   <ul>
-    <li><strong>Do aluno</strong>, que agenda uma aula: nome, telefone, agendamentos e aulas escolhidas.</li>
-    <li><strong>Do dono do estúdio:</strong> quando ele entra com a conta Google, nome e e-mail da conta Google; quando cria a conta com e-mail e senha, o e-mail informado.</li>
+    <li><strong>Do tutor</strong>, que agenda um horário: nome, telefone, dados do pet (nome, espécie, porte, observações) e os agendamentos feitos.</li>
+    <li><strong>Do dono do pet shop:</strong> quando ele entra com a conta Google, nome e e-mail da conta Google; quando cria a conta com e-mail e senha, o e-mail informado.</li>
   </ul>
 
   <h2>Para que usamos os dados</h2>
-  <p>Usamos os dados para o agendamento, a lista de presença, o histórico de aulas e os lembretes.</p>
+  <p>Usamos os dados para o agendamento, a ficha do pet, a carteira de vacina, o histórico de banho e tosa e os lembretes no WhatsApp do dono.</p>
 
   <h2>Compartilhamento</h2>
-  <p>Não vendemos os seus dados nem os compartilhamos com terceiros. Só o necessário para o aplicativo funcionar, a hospedagem na Cloudflare e o login via Google.</p>
+  <p>Não vendemos os seus dados nem os compartilhamos com terceiros. Só o necessário para o facin funcionar, a hospedagem na Cloudflare e o login via Google.</p>
 
   <h2>Exclusão dos dados</h2>
-  <p>Para pedir a exclusão dos seus dados, fale com o estúdio onde você agendou. Apagamos os dados do aluno (nome, telefone e histórico de agendamentos) em até 30 dias.</p>
+  <p>Para pedir a exclusão dos seus dados, fale com o pet shop onde você agendou. Apagamos os dados do tutor e do pet (nome, telefone e histórico) em até 30 dias.</p>
 
   <h2>Contato</h2>
   <p><a href="mailto:usefacin@gmail.com">usefacin@gmail.com</a></p>
 
-  <p><a class="voltar" href="/">← Voltar para o agendamento</a></p>
-  <footer>estudio.facin.app. Agendamento e gestão para estúdios.</footer>
+  <p><a class="voltar" href="/">Voltar para o agendamento</a></p>
+  <footer>petshop.facin.app. Agendamento e gestão para pet shops.</footer>
 </main>
 </body>
 </html>`;

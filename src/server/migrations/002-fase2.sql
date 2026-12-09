@@ -1,10 +1,6 @@
--- Fase 2 (estúdio): auth do dono no D1, configurações, folgas,
--- comissão por professor e forma de pagamento no agendamento.
---
--- Para bancos NOVOS, schema.sql já cria tudo. Para bancos EXISTENTES
--- (staging/produção), aplicar estas instruções na ordem, uma por vez.
--- O erro "duplicate column name" numa instrução ALTER significa que ela
--- já foi aplicada — pode ignorar.
+-- Fase 2 (pet shop): auth do dono no D1, configurações, folgas,
+-- comissão por profissional e forma de pagamento no agendamento.
+-- Mantido para histórico; o schema.sql é a fonte da verdade nos testes.
 CREATE TABLE IF NOT EXISTS owner_auth (
   tenant_id TEXT PRIMARY KEY,
   pin_hash TEXT NOT NULL,
@@ -26,20 +22,16 @@ CREATE TABLE IF NOT EXISTS configuracoes (
   sinal_valor REAL NOT NULL DEFAULT 0,
   assinatura_nome TEXT NOT NULL DEFAULT '',
   assinatura_preco REAL NOT NULL DEFAULT 0,
-  assinatura_aulas_mes INTEGER NOT NULL DEFAULT 0,
+  assinatura_banhos_mes INTEGER NOT NULL DEFAULT 0,
   assinatura_ativo INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT DEFAULT (datetime('now'))
 );
-CREATE TABLE IF NOT EXISTS folgas_professor (
+CREATE TABLE IF NOT EXISTS folgas_profissional (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id TEXT NOT NULL DEFAULT 'default',
-  professor_id INTEGER NOT NULL REFERENCES professores(id) ON DELETE CASCADE,
+  profissional_id INTEGER NOT NULL,
   dia_semana INTEGER NOT NULL,
   created_at TEXT DEFAULT (datetime('now'))
 );
-CREATE INDEX IF NOT EXISTS idx_configuracoes_tenant ON configuracoes(tenant_id);
-CREATE INDEX IF NOT EXISTS idx_folgas_tenant_professor ON folgas_professor(tenant_id, professor_id);
-CREATE UNIQUE INDEX IF NOT EXISTS idx_folgas_unica ON folgas_professor(tenant_id, professor_id, dia_semana);
-ALTER TABLE professores ADD COLUMN comissao_percent REAL NOT NULL DEFAULT 0;
-ALTER TABLE agendamentos ADD COLUMN forma_pagamento TEXT DEFAULT '';
-ALTER TABLE agendamentos ADD COLUMN comissao_valor REAL NOT NULL DEFAULT 0;
+CREATE INDEX IF NOT EXISTS idx_folgas_tenant_profissional ON folgas_profissional(tenant_id, profissional_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_folgas_unica ON folgas_profissional(tenant_id, profissional_id, dia_semana);

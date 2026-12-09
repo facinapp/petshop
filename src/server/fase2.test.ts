@@ -55,14 +55,13 @@ test("fase2: com PIN criado, rotas do dono sem token são 401; com token, 200", 
   assert.equal(me.body.iss, "pin");
   const tokenErrado = await req("/api/owner/resumo", undefined, { authorization: "Bearer token.invalido.aqui" });
   assert.equal(tokenErrado.res.status, 401);
-  // Rotas públicas seguem abertas mesmo com PIN.
-  const pub = await req("/api/public/aulas");
+  const pub = await req("/api/public/servicos");
   assert.equal(pub.res.status, 200);
   const status = await req("/api/owner/status");
   assert.equal(status.body.hasPin, true);
 });
 
-test("fase2: configurações do estúdio — ler, salvar, validar horários", async () => {
+test("fase2: configurações do pet shop — ler, salvar, validar horários", async () => {
   const { req } = setup();
   const get = await req("/api/settings");
   assert.equal(get.res.status, 200);
@@ -76,11 +75,11 @@ test("fase2: configurações do estúdio — ler, salvar, validar horários", as
   assert.equal(bad.res.status, 400);
   const ok = await req("/api/settings", {
     method: "PUT",
-    body: JSON.stringify({ nome: "Estúdio Yoga Flor", whatsapp: "(81) 99999-0000", retorno_dias: 21 }),
+    body: JSON.stringify({ nome: "Pet Shop Flor", whatsapp: "(81) 99999-0000", retorno_dias: 21 }),
   });
   assert.equal(ok.res.status, 200);
-  assert.equal(ok.body.settings.nome, "Estúdio Yoga Flor");
+  assert.equal(ok.body.settings.nome, "Pet Shop Flor");
   assert.equal(ok.body.settings.retorno_dias, 21);
   const loja = await req("/api/public/loja");
-  assert.equal(loja.body.nome, "Estúdio Yoga Flor");
+  assert.equal(loja.body.nome, "Pet Shop Flor");
 });

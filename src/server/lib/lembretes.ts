@@ -4,7 +4,7 @@
  * NÃO há envio automático aqui: nada de Cloud API, template Meta, cron de
  * envio ou credencial. A fila é uma lista de "toques" do dono: cada linha
  * é uma mensagem pronta que ele envia com 1 toque, abrindo o wa.me no
- * WhatsApp do celular dele, pelo número do próprio estúdio, sem custo.
+ * WhatsApp do celular dele, pelo número do próprio pet shop, sem custo.
  *
  * Tipos:
  *   - confirmacao: o agendamento acabou de ser criado; aparece na fila
@@ -16,7 +16,7 @@
  *
  * Idempotência: índice único (tenant, agendamento, tipo, janela) — gerar
  * a fila 2x para o mesmo agendamento não duplica nenhuma linha.
- * Anti-spam: só quem tem agendamento entra na fila; aluno com
+ * Anti-spam: só quem tem agendamento entra na fila; tutor com
  * `nao_receber_whatsapp` não gera linha nenhuma; cancelado/concluído
  * cancela as linhas pendentes.
  */
@@ -30,9 +30,10 @@ export interface FilaItem {
   id: number;
   agendamento_id: number;
   identifier: string;
-  aluno_id: number;
-  aluno_name: string;
-  aluno_phone: string;
+  tutor_id: number;
+  tutor_name: string;
+  tutor_phone: string;
+  pet_name: string;
   tipo: TipoFila;
   janela_min: number | null;
   mensagem: string;
@@ -69,11 +70,12 @@ export function janelaVencida(enviarApos: string, agora: Date): boolean {
 export interface AgendamentoFila {
   id: number;
   identifier: string;
-  aluno_id: number;
-  aluno_name: string;
-  aluno_phone: string;
-  professor_name: string;
-  aula_names: string;
+  tutor_id: number;
+  tutor_name: string;
+  tutor_phone: string;
+  pet_name: string;
+  profissional_name: string;
+  servico_name: string;
   scheduled_date: string;
   start_time: string;
   status: string;
@@ -83,14 +85,16 @@ export interface AgendamentoFila {
 /** Dados do agendamento prontos para montar as mensagens da fila. */
 export async function carregarAgendamentoFila(tenant: string, agendamentoId: number): Promise<AgendamentoFila | null> {
   const row = await get<Record<string, unknown>>(
-    `SELECT a.id, a.identifier, a.aluno_id, al.name as aluno_name, al.phone as aluno_phone,
-            COALESCE(p.name, '') as professor_name, a.scheduled_date, a.start_time, a.status,
-            COALESCE(al.nao_receber_whatsapp, 0) as nao_receber_whatsapp,
-            COALESCE(au.name, '') as aula_names
+    `SELECT a.id, a.identifier, a.tutor_id, t.name as tutor_name, t.phone as tutor_phone,
+            COALESCE(pr.name, '') as profissional_name, a.scheduled_date, a.start_time, a.status,
+            COALESCE(t.nao_receber_whatsapp, 0) as nao_receber_whatsapp,
+            COALESCE(s.name, '') as servico_name,
+            COALESCE(p.name, '') as pet_name
      FROM agendamentos a
-     LEFT JOIN alunos al ON al.id = a.aluno_id
-     LEFT JOIN professores p ON p.id = a.professor_id
-     LEFT JOIN aulas au ON au.id = a.aula_id
+     LEFT JOIN tutores t ON t.id = a.tutor_id
+     LEFT JOIN pets p ON p.id = a.pet_id
+     LEFT JOIN profissionais pr ON pr.id = a.profissional_id
+     LEFT JOIN servicos s ON s.id = a.servico_id
      WHERE a.id = ? AND a.tenant_id = ?`,
     [agendamentoId, tenant],
   );
@@ -98,11 +102,12 @@ export async function carregarAgendamentoFila(tenant: string, agendamentoId: num
   return {
     id: row.id as number,
     identifier: row.identifier as string,
-    aluno_id: row.aluno_id as number,
-    aluno_name: (row.aluno_name as string) || "",
-    aluno_phone: (row.aluno_phone as string) || "",
-    professor_name: (row.professor_name as string) || "",
-    aula_names: (row.aula_names as string) || "",
+    tutor_id: row.tutor_id as number,
+    tutor_name: (row.tutor_name as string) || "",
+    tutor_phone: (row.tutor_phone as string) || "",
+    pet_name: (row.pet_name as string) || "",
+    profissional_name: (row.profissional_name as string) || "",
+    servico_name: (row.servico_name as string) || "",
     scheduled_date: row.scheduled_date as string,
     start_time: row.start_time as string,
     status: row.status as string,
@@ -113,7 +118,7 @@ export async function carregarAgendamentoFila(tenant: string, agendamentoId: num
 /**
  * Gera a fila de um agendamento: 1 confirmação + 1 lembrete por janela.
  * Idempotente (INSERT OR IGNORE no índice único) e silenciosa quando o
- * aluno optou por não receber WhatsApp ou o agendamento já foi
+ * tutor optou por não receber WhatsApp ou o agendamento já foi
  * cancelado/concluído. Devolve quantas linhas a fila tem no total.
  */
 export async function gerarFilaParaAgendamento(
@@ -123,9 +128,10 @@ export async function gerarFilaParaAgendamento(
   if (apt.status === "cancelado" || apt.status === "concluido") return 0;
   const base = {
     shopName,
-    clientName: apt.aluno_name,
-    className: apt.aula_names || "aula",
-    professorName: apt.professor_name || "a equipe",
+    clientName: apt.tutor_name,
+    petName: apt.pet_name,
+    serviceName: apt.servico_name || "serviço",
+    profissionalName: apt.profissional_name || "a equipe",
     date: apt.scheduled_date,
     startTime: apt.start_time,
   };
@@ -170,11 +176,13 @@ export async function cancelarFilaPendente(tenant: string, agendamentoId: number
 export async function listarFila(tenant: string): Promise<FilaItem[]> {
   const rows = await query<Record<string, unknown>>(
     `SELECT f.id, f.agendamento_id, f.tipo, f.janela_min, f.mensagem, f.enviar_apos, f.status,
-            a.identifier, a.aluno_id, a.scheduled_date, a.start_time,
-            al.name as aluno_name, al.phone as aluno_phone
+            a.identifier, a.tutor_id, a.scheduled_date, a.start_time,
+            t.name as tutor_name, t.phone as tutor_phone,
+            COALESCE(p.name, '') as pet_name
      FROM lembretes_fila f
      JOIN agendamentos a ON a.id = f.agendamento_id
-     LEFT JOIN alunos al ON al.id = a.aluno_id
+     LEFT JOIN tutores t ON t.id = a.tutor_id
+     LEFT JOIN pets p ON p.id = a.pet_id
      WHERE f.tenant_id = ? AND f.status IN ('pendente', 'enviado')
      ORDER BY f.enviar_apos ASC, f.id ASC`,
     [tenant],
@@ -185,15 +193,16 @@ export async function listarFila(tenant: string): Promise<FilaItem[]> {
       id: r.id as number,
       agendamento_id: r.agendamento_id as number,
       identifier: (r.identifier as string) || "",
-      aluno_id: (r.aluno_id as number) ?? 0,
-      aluno_name: (r.aluno_name as string) || "",
-      aluno_phone: (r.aluno_phone as string) || "",
+      tutor_id: (r.tutor_id as number) ?? 0,
+      tutor_name: (r.tutor_name as string) || "",
+      tutor_phone: (r.tutor_phone as string) || "",
+      pet_name: (r.pet_name as string) || "",
       tipo: (r.tipo as TipoFila) || "lembrete",
       janela_min: (r.janela_min as number | null) ?? null,
       mensagem,
       enviar_apos: (r.enviar_apos as string) || "",
       status: (r.status as string) || "pendente",
-      whatsapp_link: waMeLink((r.aluno_phone as string) || "", mensagem),
+      whatsapp_link: waMeLink((r.tutor_phone as string) || "", mensagem),
       scheduled_date: (r.scheduled_date as string) || "",
       start_time: (r.start_time as string) || "",
     };

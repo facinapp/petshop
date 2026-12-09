@@ -1,10 +1,10 @@
 /**
  * Mensagens de WhatsApp — só texto pronto + link wa.me.
  *
- * REGRA PERMANENTE (correção do Tales, 06/12): não há envio automático
- * de WhatsApp. O app nunca envia sozinho: ele monta a mensagem e abre o
- * wa.me no WhatsApp do celular do dono, pelo número do próprio estúdio,
- * sem custo e sem conta Business. Ver lib/lembretes.ts.
+ * REGRA PERMANENTE: não há envio automático de WhatsApp. O app nunca
+ * envia sozinho: ele monta a mensagem e abre o wa.me no WhatsApp do
+ * celular do dono, pelo número do próprio pet shop, sem custo e sem
+ * conta Business. Ver lib/lembretes.ts.
  */
 import { digitsOnly, formatISODateBR } from "../../shared/format.ts";
 
@@ -18,37 +18,35 @@ export function waMeLink(phone: string, message: string): string {
 export interface BookingMessageOpts {
   shopName: string;
   clientName: string;
-  className: string;
-  professorName: string;
+  petName?: string;
+  serviceName: string;
+  profissionalName: string;
   date: string;
   startTime: string;
 }
 
-/** Confirmação do agendamento (dono -> aluno). */
+/** Confirmação do agendamento (dono -> tutor). */
 export function confirmationMessage(opts: BookingMessageOpts): string {
   const date = formatISODateBR(opts.date);
+  const pet = (opts.petName ?? "").trim();
   return (
     `Oi, ${opts.clientName}! Aqui é da ${opts.shopName}. ` +
-    `Sua aula de ${opts.className} com ${opts.professorName} está marcada para ${date} às ${opts.startTime}. ` +
+    `O ${opts.serviceName}${pet ? ` do ${pet}` : ""} com ${opts.profissionalName} está marcado para ${date} às ${opts.startTime}. ` +
     `Qualquer coisa, responde aqui.`
   );
 }
 
-/** Lembrete da aula (dono -> aluno). */
+/** Lembrete do atendimento (dono -> tutor). */
 export function reminderMessage(opts: BookingMessageOpts): string {
   const date = formatISODateBR(opts.date);
+  const pet = (opts.petName ?? "").trim();
   return (
-    `Oi, ${opts.clientName}! Lembrando da sua aula de ${opts.className} com ${opts.professorName} ` +
-    `amanhã, ${date}, às ${opts.startTime}. Te esperamos na ${opts.shopName}!`
+    `Oi, ${opts.clientName}! Lembrando do ${opts.serviceName}${pet ? ` do ${pet}` : ""} com ${opts.profissionalName} ` +
+    `em ${date}, às ${opts.startTime}. Te esperamos na ${opts.shopName}.`
   );
 }
 
 /** Mensagem de confirmação do agendamento, do ponto de vista do dono. */
 export function confirmacaoDonoMessage(opts: BookingMessageOpts): string {
-  const date = formatISODateBR(opts.date);
-  return (
-    `Oi, ${opts.clientName}! Aqui é da ${opts.shopName}. ` +
-    `Sua aula de ${opts.className} com ${opts.professorName} está marcada para ${date} às ${opts.startTime}. ` +
-    `Qualquer coisa, responde aqui.`
-  );
+  return confirmationMessage(opts);
 }
