@@ -44,7 +44,7 @@ function precoServico(s: Servico, porte: string): number {
 
 interface Slot {
   hora: string;
-  vagas_restantes: number;
+  livres: number;
   profissionais: { id: number; name: string }[];
 }
 
@@ -73,7 +73,7 @@ export function Agendar() {
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [sucesso, setSucesso] = useState<null | {
-    identifier: string; lista_espera: boolean; credito_origem: string;
+    identifier: string; credito_origem: string;
     total: number; sinal_valor: number; pix_payload: string; booking: Agendamento | null;
   }>(null);
 
@@ -121,7 +121,7 @@ export function Agendar() {
       const iso = parseDateBR(data);
       if (!iso) throw new Error("Data inválida.");
       const d = await api<{
-        identifier: string; lista_espera: boolean; credito_origem: string;
+        identifier: string; credito_origem: string;
         total: number; sinal_valor: number; pix_payload: string; booking: Agendamento | null;
       }>("POST", `/api/public/agendamentos${qs}`, {
         nome, telefone, email: email || undefined,
@@ -146,13 +146,9 @@ export function Agendar() {
     return (
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
         <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 8px" }}>facin</p>
-        <h1 style={{ fontSize: 28, margin: "0 0 8px" }}>
-          {sucesso.lista_espera ? "Você entrou na lista de espera" : "Horário marcado"}
-        </h1>
+        <h1 style={{ fontSize: 28, margin: "0 0 8px" }}>Horário marcado</h1>
         <p style={{ color: "#4A4640", fontSize: 17 }}>
-          {sucesso.lista_espera
-            ? "Esse horário estava cheio. Assim que abrir uma vaga, o pet shop avisa."
-            : "O horário do seu pet está reservado. O pet shop confirma por WhatsApp."}
+          O horário do seu pet está reservado. O pet shop confirma por WhatsApp.
         </p>
         <div class="card" style={{ marginTop: 20 }}>
           <p style={{ margin: 0, color: "#57534C", fontSize: 14 }}>Seu código</p>

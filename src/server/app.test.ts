@@ -49,7 +49,7 @@ test("API: seed do piloto carrega serviços, profissionais, produtos e pacotes",
   assert.equal(banho.preco_p, 45);
   assert.equal(banho.preco_m, 60);
   assert.equal(banho.preco_g, 80);
-  assert.equal(banho.capacidade, 1);
+  assert.equal(banho.preco_m, 60);
   const prof = await req("/api/public/profissionais");
   assert.equal(prof.body.profissionais.length, 3);
   assert.ok(prof.body.profissionais.some((p: any) => p.name === "Marina Oliveira"));
@@ -107,13 +107,13 @@ test("API: disponibilidade lista horários com vagas; domingo vem vazio", async 
   assert.equal(res.status, 200);
   assert.ok(body.horarios.some((h: any) => h.hora === "08:00"));
   assert.ok(body.horarios.some((h: any) => h.hora === "07:00"));
-  assert.equal(body.horarios.find((h: any) => h.hora === "08:00").vagas_restantes, 1);
+  assert.equal(body.horarios.find((h: any) => h.hora === "08:00").livres, 1);
   assert.ok(!body.horarios.some((h: any) => h.hora === "20:30"));
   const sunday = await req(`/api/public/disponibilidade?servico_id=1&profissional_id=1&data=${nextSunday()}`);
   assert.deepEqual(sunday.body.horarios, []);
 });
 
-test("API: capacidade 1 — 2ª reserva cai na lista de espera; cancelar promove", async () => {
+test("API: horário ocupado — 2ª reserva no mesmo profissional é recusada", async () => {
   const { req } = setup();
   const date = nextWorkday();
   const first = await req("/api/public/agendamentos", {
@@ -124,7 +124,6 @@ test("API: capacidade 1 — 2ª reserva cai na lista de espera; cancelar promove
     }),
   });
   assert.equal(first.res.status, 201);
-  assert.equal(first.body.lista_espera, false);
   const second = await req("/api/public/agendamentos", {
     method: "POST",
     body: JSON.stringify({
@@ -132,18 +131,20 @@ test("API: capacidade 1 — 2ª reserva cai na lista de espera; cancelar promove
       servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
     }),
   });
-  assert.equal(second.res.status, 201);
-  assert.equal(second.body.lista_espera, true);
-  assert.equal(second.body.identifier, "AGD-2");
+  assert.equal(second.res.status, 409);
+  assert.match(String(second.body.error), /Sem vaga/i);
   const cancel = await req("/api/public/agendamentos/AGD-1/cancelar", {
     method: "POST", body: JSON.stringify({ telefone: "(81) 99999-0001" }),
   });
   assert.equal(cancel.res.status, 200);
-  const lista = await req(`/api/owner/agendamentos?data=${date}`);
-  const promovida = lista.body.agendamentos.find((b: any) => b.identifier === "AGD-2");
-  assert.equal(promovida.status, "agendado");
-  const cancelada = lista.body.agendamentos.find((b: any) => b.identifier === "AGD-1");
-  assert.equal(cancelada.status, "cancelado");
+  const again = await req("/api/public/agendamentos", {
+    method: "POST",
+    body: JSON.stringify({
+      nome: "Tutor 2", telefone: "(81) 99999-0002", pet_nome: "Dog2", pet_porte: "P",
+      servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
+    }),
+  });
+  assert.equal(again.res.status, 201);
 });
 
 test("API: filtro por tenant_id isola os dados", async () => {
@@ -156,7 +157,7 @@ test("API: filtro por tenant_id isola os dados", async () => {
   assert.equal(other.body.agendamentos.length, 0);
   const svc = await req("/api/owner/servicos", {
     method: "POST",
-    body: JSON.stringify({ name: "Serviço da outra", duration: 30, preco_p: 10, preco_m: 10, preco_g: 10, capacidade: 1 }),
+    body: JSON.stringify({ name: "Serviço da outra", duration: 30, preco_p: 10, preco_m: 10, preco_g: 10 }),
   }, { "x-facin-tenant": "outro-petshop" });
   assert.equal(svc.res.status, 201);
   const mineServicos = await req("/api/public/servicos");

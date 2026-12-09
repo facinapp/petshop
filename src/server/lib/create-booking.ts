@@ -3,18 +3,18 @@
  *
  * Valida: nome do tutor, telefone com DDD, pet (nome e porte), serviço,
  * profissional, data e hora, termo aceito. Resolve o tutor pelo telefone
- * (cria quando não existe) e o pet (cria ou reutiliza pelo nome). Verifica
- * capacidade do slot: cheio -> lista de espera. Resolve o pagamento nesta
- * ordem: crédito de pacote válido -> assinatura ativa com banhos no mês ->
- * avulso (preço do serviço pelo porte). Sinal via Pix conforme as
- * configurações (sem FACIN_PIX_CHAVE, o agendamento segue com
+ * (cria quando não existe) e o pet (cria ou reutiliza pelo nome). Recusa
+ * o horário se o profissional já tiver atendimento nesse slot. Resolve o
+ * pagamento nesta ordem: crédito de pacote válido -> assinatura ativa com
+ * banhos no mês -> avulso (preço do serviço pelo porte). Sinal via Pix
+ * conforme as configurações (sem FACIN_PIX_CHAVE, o agendamento segue com
  * sinal_status=isento).
  */
-import { get, query, run } from "../db.ts";
+import { get, run } from "../db.ts";
 import { digitsOnly, isValidDateBR, isValidTimeBR, isValidPhoneBR, minutesToTime } from "../../shared/format.ts";
 import { nextBookingIdentifier } from "./identifiers.ts";
 import { getSettings, horarioDoDia, isFolga, type Settings } from "./settings.ts";
-import { vagasOcupadas } from "./bookings.ts";
+import { slotOcupado } from "./bookings.ts";
 import { calcularSinal, mesDe } from "./retencao.ts";
 import { buildPixPayload } from "./pix.ts";
 import { precoPorPorte } from "../seed.ts";
@@ -49,7 +49,6 @@ export interface CreateBookingResult {
   identifier?: string;
   tutorId?: number;
   petId?: number;
-  listaEspera?: boolean;
   creditoOrigem?: string;
   total?: number;
   sinalValor?: number;
@@ -64,7 +63,6 @@ interface ServicoRow {
   preco_p: number;
   preco_m: number;
   preco_g: number;
-  capacidade: number;
 }
 
 interface ProfissionalRow {
@@ -143,7 +141,7 @@ export async function createBooking(
   if (!isValidTimeBR(input.hora)) return { ok: false, error: "Hora inválida." };
 
   const servico = await get<ServicoRow>(
-    "SELECT id, name, duration, preco_p, preco_m, preco_g, capacidade FROM servicos WHERE id = ? AND tenant_id = ?",
+    "SELECT id, name, duration, preco_p, preco_m, preco_g FROM servicos WHERE id = ? AND tenant_id = ?",
     [input.servicoId, tenant],
   );
   if (!servico) return { ok: false, error: "Serviço não encontrado." };
@@ -248,25 +246,24 @@ export async function createBooking(
     }
   }
 
-  const ocupadas = await vagasOcupadas(tenant, servico.id, profissional.id, input.data, input.hora);
-  const listaEspera = ocupadas >= servico.capacidade;
+  if (await slotOcupado(tenant, profissional.id, input.data, input.hora)) {
+    return { ok: false, error: "Sem vaga neste horário." };
+  }
 
   const hojeISO = now.toISOString().slice(0, 10);
   const mes = mesDe(input.data);
   let creditoOrigem = "avulso";
   let total = precoPorPorte(servico, porte);
   let pacoteUsado: { id: number; creditos_restantes: number } | null = null;
-  if (!listaEspera) {
-    pacoteUsado = await pacoteComCredito(tenant, tutor.id, hojeISO);
-    if (pacoteUsado) {
-      creditoOrigem = "pacote";
+  pacoteUsado = await pacoteComCredito(tenant, tutor.id, hojeISO);
+  if (pacoteUsado) {
+    creditoOrigem = "pacote";
+    total = 0;
+  } else {
+    const assinatura = await assinaturaComBanhos(tenant, tutor.id, mes);
+    if (assinatura) {
+      creditoOrigem = "assinatura";
       total = 0;
-    } else {
-      const assinatura = await assinaturaComBanhos(tenant, tutor.id, mes);
-      if (assinatura) {
-        creditoOrigem = "assinatura";
-        total = 0;
-      }
     }
   }
 
@@ -283,11 +280,10 @@ export async function createBooking(
   const sinalStatus = sinalValor <= 0 ? "isento" : pixPayload ? "pendente" : "isento";
 
   const identifier = await nextBookingIdentifier();
-  const status = listaEspera ? "lista_espera" : "agendado";
   const res = await run(
     `INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, origem, observacoes, termo_aceito, total, credito_origem, sinal_valor, sinal_status, sinal_pix)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`,
-    [tenant, identifier, tutor.id, petId, servico.id, profissional.id, input.data, input.hora, fimHora, status,
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?, 1, ?, ?, ?, ?, ?)`,
+    [tenant, identifier, tutor.id, petId, servico.id, profissional.id, input.data, input.hora, fimHora,
      input.origem ?? "agendamento_publico", (input.observacoes ?? "").trim(), total, creditoOrigem,
      sinalValor, sinalStatus, sinalPix],
   );
@@ -304,7 +300,6 @@ export async function createBooking(
     identifier,
     tutorId: tutor.id,
     petId,
-    listaEspera,
     creditoOrigem,
     total,
     sinalValor,

@@ -15,7 +15,7 @@ import { getSettings } from "../lib/settings.ts";
 import { createBooking, cancelBooking } from "../lib/create-booking.ts";
 import {
   getBooking, listBookingsForDate, listBookingsForPet, caixaDoDia, resumoDoDia,
-  canTransition, calcularComissao, promoverListaEspera,
+  canTransition, calcularComissao,
 } from "../lib/bookings.ts";
 import { carregarAgendamentoFila, gerarFilaParaAgendamento, cancelarFilaPendente } from "../lib/lembretes.ts";
 import { ensureSeeded } from "../seed.ts";
@@ -176,12 +176,15 @@ ownerRoutes.post("/api/owner/agendamentos", async (c) => {
     },
     (c.env ?? {}) as Record<string, unknown>,
   );
-  if (!result.ok) return c.json({ error: result.error }, 400);
+  if (!result.ok) {
+    const status = result.error === "Sem vaga neste horário." ? 409 : 400;
+    return c.json({ error: result.error }, status);
+  }
   const settings = await getSettings(tenant);
   const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || SHOP_DEFAULT;
   const apt = await carregarAgendamentoFila(tenant, result.bookingId!);
   if (apt) await gerarFilaParaAgendamento(tenant, shopName, apt, settings.lembrete_janelas);
-  return c.json({ ok: true, identifier: result.identifier, lista_espera: result.listaEspera }, 201);
+  return c.json({ ok: true, identifier: result.identifier }, 201);
 });
 
 ownerRoutes.patch("/api/owner/agendamentos/:id/status", async (c) => {
@@ -211,7 +214,6 @@ ownerRoutes.patch("/api/owner/agendamentos/:id/status", async (c) => {
   } else if (to === "cancelado") {
     await cancelBooking(tenant, id);
     await cancelarFilaPendente(tenant, id);
-    await promoverListaEspera(tenant, booking.servico_id, booking.profissional_id, booking.scheduled_date, booking.start_time);
   } else {
     await run(
       "UPDATE agendamentos SET status = ?, updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
@@ -322,7 +324,7 @@ function crud(table: string, cols: string[], required: string[], defaults: Recor
 
 ownerRoutes.route("/api/owner/tutores", crud("tutores", ["name", "email", "phone", "nao_receber_whatsapp", "assinante", "assinatura_desde"], ["name", "phone"], { email: "", nao_receber_whatsapp: 0, assinante: 0, assinatura_desde: "" }));
 ownerRoutes.route("/api/owner/profissionais", crud("profissionais", ["name", "email", "title", "color", "comissao_percent"], ["name"], { email: "", title: "", color: "#12663D", comissao_percent: 0 }));
-ownerRoutes.route("/api/owner/servicos", crud("servicos", ["name", "description", "duration", "preco_p", "preco_m", "preco_g", "capacidade", "color", "category"], ["name"], { description: "", color: "#12663D", category: "banho", preco_p: 0, preco_m: 0, preco_g: 0, capacidade: 1 }));
+ownerRoutes.route("/api/owner/servicos", crud("servicos", ["name", "description", "duration", "preco_p", "preco_m", "preco_g", "color", "category"], ["name"], { description: "", color: "#12663D", category: "banho", preco_p: 0, preco_m: 0, preco_g: 0 }));
 ownerRoutes.route("/api/owner/produtos", crud("produtos", ["name", "brand", "category", "price", "cost", "stock"], ["name"], { brand: "", category: "", price: 0, cost: 0, stock: 0 }));
 ownerRoutes.route("/api/owner/pacotes", crud("pacotes", ["nome", "banhos_inclusos", "preco", "validade_dias", "ativo"], ["nome"], { preco: 0, validade_dias: 30, ativo: 1, banhos_inclusos: 0 }));
 

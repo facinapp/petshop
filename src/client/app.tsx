@@ -23,7 +23,6 @@ function statusPill(status: string): { bg: string; color: string; label: string 
     case "confirmado": return { bg: "#E3F1EA", color: "#0D4F2F", label: "Confirmado" };
     case "concluido": return { bg: "#E3F1EA", color: "#0D4F2F", label: "Concluído" };
     case "cancelado": return { bg: "#FBE6E4", color: "#8B1D1D", label: "Cancelado" };
-    case "lista_espera": return { bg: "#E7E2D7", color: "#4A4640", label: "Lista de espera" };
     default: return { bg: "#E7E2D7", color: "#4A4640", label: status };
   }
 }

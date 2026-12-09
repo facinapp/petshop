@@ -10,7 +10,7 @@ import { get, query, run } from "../db.ts";
 import { tenantId } from "../lib/tenancy.ts";
 import { getSettings, horarioDoDia, isFolga } from "../lib/settings.ts";
 import { createBooking, cancelBooking } from "../lib/create-booking.ts";
-import { getBookingByIdentifier, vagasOcupadas, promoverListaEspera, listBookingsForTutor } from "../lib/bookings.ts";
+import { getBookingByIdentifier, slotOcupado, listBookingsForTutor } from "../lib/bookings.ts";
 import { carregarAgendamentoFila, gerarFilaParaAgendamento, limparFilaPendente } from "../lib/lembretes.ts";
 import { digitsOnly, isValidPhoneBR, isValidDateBR, minutesToTime } from "../../shared/format.ts";
 import { ensureSeeded, precoPorPorte } from "../seed.ts";
@@ -41,9 +41,9 @@ publicRoutes.get("/api/public/servicos", async (c) => {
   const tenant = tenantId(c);
   const rows = await query<{
     id: number; name: string; description: string; duration: number;
-    preco_p: number; preco_m: number; preco_g: number; capacidade: number; color: string; category: string;
+    preco_p: number; preco_m: number; preco_g: number; color: string; category: string;
   }>(
-    "SELECT id, name, description, duration, preco_p, preco_m, preco_g, capacidade, color, category FROM servicos WHERE tenant_id = ? ORDER BY name",
+    "SELECT id, name, description, duration, preco_p, preco_m, preco_g, color, category FROM servicos WHERE tenant_id = ? ORDER BY name",
     [tenant],
   );
   const servicos = rows.map((s) => ({
@@ -77,7 +77,7 @@ publicRoutes.get("/api/public/pacotes", async (c) => {
 /**
  * Horários livres de um dia, para um serviço e um profissional.
  * `profissional_id=0` = qualquer profissional: o slot vale quando algum
- * tem vaga. Cada slot traz vagas_restantes e profissionais livres.
+ * tem vaga. Cada slot traz profissionais livres (um pet por horário).
  */
 publicRoutes.get("/api/public/disponibilidade", async (c) => {
   await ensureSeeded();
@@ -88,9 +88,9 @@ publicRoutes.get("/api/public/disponibilidade", async (c) => {
   if (!Number.isInteger(servicoId) || servicoId <= 0) return c.json({ error: "Escolha o serviço." }, 400);
   if (!isValidDateBR(data)) return c.json({ error: "Data inválida." }, 400);
   const servico = await get<{
-    id: number; name: string; duration: number; preco_p: number; preco_m: number; preco_g: number; capacidade: number;
+    id: number; name: string; duration: number; preco_p: number; preco_m: number; preco_g: number;
   }>(
-    "SELECT id, name, duration, preco_p, preco_m, preco_g, capacidade FROM servicos WHERE id = ? AND tenant_id = ?",
+    "SELECT id, name, duration, preco_p, preco_m, preco_g FROM servicos WHERE id = ? AND tenant_id = ?",
     [servicoId, tenant],
   );
   if (!servico) return c.json({ error: "Serviço não encontrado." }, 404);
@@ -110,7 +110,7 @@ publicRoutes.get("/api/public/disponibilidade", async (c) => {
   const inicioMin = Number(dia.inicio.slice(0, 2)) * 60 + Number(dia.inicio.slice(3, 5));
   const fimMin = Number(dia.fim.slice(0, 2)) * 60 + Number(dia.fim.slice(3, 5));
   const passo = Math.max(15, settings.intervalo_min);
-  const horarios: Array<{ hora: string; vagas_restantes: number; profissionais: Array<{ id: number; name: string }> }> = [];
+  const horarios: Array<{ hora: string; livres: number; profissionais: Array<{ id: number; name: string }> }> = [];
   for (let start = inicioMin; start + servico.duration <= fimMin; start += passo) {
     const hora = minutesToTime(start);
     const [y, m, d] = data.split("-").map(Number);
@@ -118,16 +118,11 @@ publicRoutes.get("/api/public/disponibilidade", async (c) => {
     const slot = new Date(y, m - 1, d, hh, mm, 0, 0);
     if (slot.getTime() - now.getTime() < antecedenciaMs) continue;
     const livres: Array<{ id: number; name: string }> = [];
-    let vagas = 0;
     for (const prof of profissionais) {
       if (await isFolga(tenant, prof.id, data)) continue;
-      const ocupadas = await vagasOcupadas(tenant, servico.id, prof.id, data, hora);
-      if (ocupadas < servico.capacidade) {
-        livres.push(prof);
-        vagas = Math.max(vagas, servico.capacidade - ocupadas);
-      }
+      if (!(await slotOcupado(tenant, prof.id, data, hora))) livres.push(prof);
     }
-    if (livres.length > 0) horarios.push({ hora, vagas_restantes: vagas, profissionais: livres });
+    if (livres.length > 0) horarios.push({ hora, livres: livres.length, profissionais: livres });
   }
   return c.json({ servico, data, horarios });
 });
@@ -145,8 +140,8 @@ publicRoutes.post("/api/public/agendamentos", async (c) => {
   if (!body) return c.json({ error: "Dados inválidos." }, 400);
   let profissionalId = Number(body.profissional_id ?? 0);
   if (profissionalId === 0) {
-    const servico = await get<{ capacidade: number }>(
-      "SELECT capacidade FROM servicos WHERE id = ? AND tenant_id = ?", [Number(body.servico_id ?? 0), tenant],
+    const servico = await get<{ id: number }>(
+      "SELECT id FROM servicos WHERE id = ? AND tenant_id = ?", [Number(body.servico_id ?? 0), tenant],
     );
     if (!servico) return c.json({ error: "Escolha o serviço." }, 400);
     const profissionais = await query<{ id: number }>(
@@ -155,8 +150,10 @@ publicRoutes.post("/api/public/agendamentos", async (c) => {
     let escolhido = 0;
     for (const prof of profissionais) {
       if (await isFolga(tenant, prof.id, String(body.data ?? ""))) continue;
-      const ocupadas = await vagasOcupadas(tenant, Number(body.servico_id), prof.id, String(body.data ?? ""), String(body.hora ?? ""));
-      if (ocupadas < servico.capacidade) { escolhido = prof.id; break; }
+      if (!(await slotOcupado(tenant, prof.id, String(body.data ?? ""), String(body.hora ?? "")))) {
+        escolhido = prof.id;
+        break;
+      }
     }
     if (!escolhido) return c.json({ error: "Sem vaga neste horário." }, 409);
     profissionalId = escolhido;
@@ -184,7 +181,10 @@ publicRoutes.post("/api/public/agendamentos", async (c) => {
     },
     (c.env ?? {}) as Record<string, unknown>,
   );
-  if (!result.ok) return c.json({ error: result.error }, 400);
+  if (!result.ok) {
+    const status = result.error === "Sem vaga neste horário." ? 409 : 400;
+    return c.json({ error: result.error }, status);
+  }
   const settings = await getSettings(tenant);
   const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || SHOP_DEFAULT;
   const apt = await carregarAgendamentoFila(tenant, result.bookingId!);
@@ -193,7 +193,6 @@ publicRoutes.post("/api/public/agendamentos", async (c) => {
   return c.json({
     ok: true,
     identifier: result.identifier,
-    lista_espera: result.listaEspera,
     credito_origem: result.creditoOrigem,
     total: result.total,
     sinal_valor: result.sinalValor,
@@ -231,7 +230,6 @@ publicRoutes.post("/api/public/agendamentos/:id/cancelar", async (c) => {
     return c.json({ error: "Este agendamento não pode ser cancelado." }, 400);
   }
   await cancelBooking(tenant, booking.id);
-  await promoverListaEspera(tenant, booking.servico_id, booking.profissional_id, booking.scheduled_date, booking.start_time);
   return c.json({ ok: true });
 });
 
@@ -253,8 +251,8 @@ publicRoutes.post("/api/public/agendamentos/:id/remarcar", async (c) => {
     return c.json({ error: "Este agendamento não pode ser remarcado." }, 400);
   }
   const profissionalId = Number(body?.profissional_id ?? booking.profissional_id);
-  const servico = await get<{ duration: number; capacidade: number }>(
-    "SELECT duration, capacidade FROM servicos WHERE id = ? AND tenant_id = ?", [booking.servico_id, tenant],
+  const servico = await get<{ duration: number }>(
+    "SELECT duration FROM servicos WHERE id = ? AND tenant_id = ?", [booking.servico_id, tenant],
   );
   if (!servico) return c.json({ error: "Serviço não encontrado." }, 404);
   const settings = await getSettings(tenant);
@@ -267,9 +265,13 @@ publicRoutes.post("/api/public/agendamentos/:id/remarcar", async (c) => {
   if (await isFolga(tenant, profissionalId, String(body!.data))) {
     return c.json({ error: "O profissional não atende neste dia." }, 400);
   }
-  const ocupadas = await vagasOcupadas(tenant, booking.servico_id, profissionalId, String(body!.data), hora);
-  if (ocupadas >= servico.capacidade) return c.json({ error: "Sem vaga neste horário." }, 409);
-  const old = { servico_id: booking.servico_id, profissional_id: booking.profissional_id, date: booking.scheduled_date, time: booking.start_time };
+  const mesmoSlot =
+    booking.profissional_id === profissionalId
+    && booking.scheduled_date === String(body!.data)
+    && booking.start_time === hora;
+  if (!mesmoSlot && await slotOcupado(tenant, profissionalId, String(body!.data), hora)) {
+    return c.json({ error: "Sem vaga neste horário." }, 409);
+  }
   await run(
     "UPDATE agendamentos SET scheduled_date = ?, start_time = ?, end_time = ?, profissional_id = ?, updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
     [String(body!.data), hora, fimHora, profissionalId, booking.id, tenant],
@@ -277,7 +279,6 @@ publicRoutes.post("/api/public/agendamentos/:id/remarcar", async (c) => {
   await limparFilaPendente(tenant, booking.id);
   const apt = await carregarAgendamentoFila(tenant, booking.id);
   if (apt) await gerarFilaParaAgendamento(tenant, (c.env?.FACIN_SHOP_NAME as string) || settings.nome || SHOP_DEFAULT, apt, settings.lembrete_janelas);
-  await promoverListaEspera(tenant, old.servico_id, old.profissional_id, old.date, old.time);
   const updated = await getBookingByIdentifier(tenant, identifier);
   return c.json({ ok: true, booking: updated });
 });

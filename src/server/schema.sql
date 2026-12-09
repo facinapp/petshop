@@ -10,9 +10,9 @@
 --
 -- Status do agendamento:
 --   agendado -> confirmado -> concluido
---   agendado -> lista_espera -> agendado (vaga abriu, promoção automática)
---   agendado/confirmado/lista_espera -> cancelado
+--   agendado/confirmado -> cancelado
 -- Concluir exige forma de pagamento e trava a comissão do profissional.
+-- Um horário por profissional aceita um pet; sem lista de espera nem capacidade de turma.
 CREATE TABLE IF NOT EXISTS _meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
@@ -90,7 +90,6 @@ CREATE TABLE IF NOT EXISTS servicos (
   preco_p REAL NOT NULL DEFAULT 0,
   preco_m REAL NOT NULL DEFAULT 0,
   preco_g REAL NOT NULL DEFAULT 0,
-  capacidade INTEGER NOT NULL DEFAULT 1,
   color TEXT NOT NULL DEFAULT '#12663D',
   category TEXT NOT NULL DEFAULT 'banho',
   created_at TEXT DEFAULT (datetime('now')),

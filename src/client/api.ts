@@ -53,7 +53,6 @@ export interface Servico {
   preco_g: number;
   price: number;
   preco_a_partir: number;
-  capacidade: number;
   color: string;
   category: string;
 }

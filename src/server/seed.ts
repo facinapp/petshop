@@ -15,13 +15,13 @@ const PROFISSIONAIS: ReadonlyArray<readonly [number, string, string, string, str
   [3, "Juliana Costa", "", "Banhista e tosadora", "#78440A", 25],
 ];
 
-/** [id, name, description, duration, preco_p, preco_m, preco_g, capacidade, color, category] */
-const SERVICOS: ReadonlyArray<readonly [number, string, string, number, number, number, number, number, string, string]> = [
-  [1, "Banho", "Banho completo com secagem. Preço conforme o porte.", 45, 45, 60, 80, 1, "#12663D", "banho"],
-  [2, "Tosa", "Tosa higiênica ou estética, conforme a raça.", 60, 70, 90, 120, 1, "#0D4F2F", "tosa"],
-  [3, "Banho e tosa", "Banho completo seguido de tosa.", 90, 110, 140, 180, 1, "#12663D", "banho"],
-  [4, "Hidratação", "Máscara hidratante após o banho.", 30, 35, 35, 35, 1, "#57534C", "extra"],
-  [5, "Corte de unha", "Corte e lixamento das unhas.", 15, 20, 20, 20, 1, "#78440A", "extra"],
+/** [id, name, description, duration, preco_p, preco_m, preco_g, color, category] */
+const SERVICOS: ReadonlyArray<readonly [number, string, string, number, number, number, number, string, string]> = [
+  [1, "Banho", "Banho completo com secagem. Preço conforme o porte.", 45, 45, 60, 80, "#12663D", "banho"],
+  [2, "Tosa", "Tosa higiênica ou estética, conforme a raça.", 60, 70, 90, 120, "#0D4F2F", "tosa"],
+  [3, "Banho e tosa", "Banho completo seguido de tosa.", 90, 110, 140, 180, "#12663D", "banho"],
+  [4, "Hidratação", "Máscara hidratante após o banho.", 30, 35, 35, 35, "#57534C", "extra"],
+  [5, "Corte de unha", "Corte e lixamento das unhas.", 15, 20, 20, 20, "#78440A", "extra"],
 ];
 
 /** [id, name, email, phone] */
@@ -84,7 +84,7 @@ export async function ensureSeeded(): Promise<void> {
     await seedIfEmpty("profissionais", ["id", "name", "email", "title", "color", "comissao_percent"], PROFISSIONAIS);
     await seedIfEmpty(
       "servicos",
-      ["id", "name", "description", "duration", "preco_p", "preco_m", "preco_g", "capacidade", "color", "category"],
+      ["id", "name", "description", "duration", "preco_p", "preco_m", "preco_g", "color", "category"],
       SERVICOS,
     );
     await seedIfEmpty("tutores", ["id", "name", "email", "phone"], TUTORES);
@@ -118,10 +118,10 @@ export async function seedTenant(tenant: string): Promise<void> {
       [tenant, name, email, title, color, comissao],
     );
   }
-  for (const [, name, description, duration, precoP, precoM, precoG, capacidade, color, category] of SERVICOS) {
+  for (const [, name, description, duration, precoP, precoM, precoG, color, category] of SERVICOS) {
     await run(
-      "INSERT INTO servicos (tenant_id, name, description, duration, preco_p, preco_m, preco_g, capacidade, color, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-      [tenant, name, description, duration, precoP, precoM, precoG, capacidade, color, category],
+      "INSERT INTO servicos (tenant_id, name, description, duration, preco_p, preco_m, preco_g, color, category) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      [tenant, name, description, duration, precoP, precoM, precoG, color, category],
     );
   }
   for (const [, name, brand, category, price, cost, stock] of PRODUTOS) {

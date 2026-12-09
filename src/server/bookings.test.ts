@@ -18,17 +18,15 @@ async function freshDb() {
 test("bookings: máquina de status — transições permitidas e proibidas", () => {
   assert.equal(canTransition("agendado", "confirmado"), true);
   assert.equal(canTransition("agendado", "cancelado"), true);
-  assert.equal(canTransition("agendado", "lista_espera"), true);
+  assert.equal(canTransition("agendado", "lista_espera"), false);
   assert.equal(canTransition("agendado", "concluido"), false);
   assert.equal(canTransition("confirmado", "concluido"), true);
   assert.equal(canTransition("confirmado", "agendado"), false);
   assert.equal(canTransition("concluido", "cancelado"), false);
   assert.equal(canTransition("cancelado", "agendado"), false);
-  assert.equal(canTransition("lista_espera", "agendado"), true);
-  assert.equal(canTransition("lista_espera", "concluido"), false);
   assert.equal(statusLabel("agendado"), "Agendado");
-  assert.equal(statusLabel("lista_espera"), "Lista de espera");
   assert.equal(statusLabel("concluido"), "Concluído");
+  assert.equal(statusLabel("cancelado"), "Cancelado");
 });
 
 test("bookings: comissão arredonda para centavos", () => {

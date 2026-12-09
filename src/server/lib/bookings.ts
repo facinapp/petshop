@@ -2,10 +2,10 @@
  * Agendamentos — máquina de status, caixa do dia e comissões.
  *
  * Status: agendado -> confirmado -> concluido.
- *          agendado -> lista_espera -> agendado (vaga abriu).
- *          agendado/confirmado/lista_espera -> cancelado.
+ *          agendado/confirmado -> cancelado.
  * Concluir exige forma de pagamento e trava a comissão do profissional.
  * Cancelar devolve o crédito do pacote ou da assinatura.
+ * Um horário por profissional aceita um pet; sem lista de espera.
  */
 import { get, query, run } from "../db.ts";
 import { formatBRL } from "../../shared/format.ts";
@@ -40,7 +40,7 @@ export interface BookingRow {
 }
 
 export const BOOKING_STATUSES = [
-  "agendado", "confirmado", "concluido", "cancelado", "lista_espera",
+  "agendado", "confirmado", "concluido", "cancelado",
 ] as const;
 
 export type BookingStatus = (typeof BOOKING_STATUSES)[number];
@@ -50,7 +50,6 @@ export const STATUS_LABELS: Record<BookingStatus, string> = {
   confirmado: "Confirmado",
   concluido: "Concluído",
   cancelado: "Cancelado",
-  lista_espera: "Lista de espera",
 };
 
 export function statusLabel(status: string): string {
@@ -59,11 +58,10 @@ export function statusLabel(status: string): string {
 
 /** Transições permitidas de status. */
 export const ALLOWED_TRANSITIONS: Record<BookingStatus, BookingStatus[]> = {
-  agendado: ["confirmado", "cancelado", "lista_espera"],
+  agendado: ["confirmado", "cancelado"],
   confirmado: ["concluido", "cancelado"],
   concluido: [],
   cancelado: [],
-  lista_espera: ["agendado", "cancelado"],
 };
 
 export function canTransition(from: string, to: string): boolean {
@@ -216,42 +214,17 @@ export async function resumoDoDia(tenant: string, dateISO: string): Promise<{
   };
 }
 
-/** Quantas vagas ocupadas há num serviço (profissional, data, hora). */
-export async function vagasOcupadas(
-  tenant: string, servicoId: number, profissionalId: number, dateISO: string, startTime: string,
-): Promise<number> {
+/** Quantos atendimentos ativos há no horário do profissional (0 = livre). */
+export async function slotOcupado(
+  tenant: string, profissionalId: number, dateISO: string, startTime: string,
+): Promise<boolean> {
   const row = await get<{ count: number }>(
     `SELECT COUNT(*) as count FROM agendamentos
-     WHERE tenant_id = ? AND servico_id = ? AND profissional_id = ? AND scheduled_date = ? AND start_time = ?
+     WHERE tenant_id = ? AND profissional_id = ? AND scheduled_date = ? AND start_time = ?
        AND status IN ('agendado', 'confirmado', 'concluido')`,
-    [tenant, servicoId, profissionalId, dateISO, startTime],
+    [tenant, profissionalId, dateISO, startTime],
   );
-  return row?.count ?? 0;
-}
-
-/**
- * Promove o primeiro da lista de espera quando uma vaga abre (cancelamento
- * ou conclusão que libera lugar). Devolve o agendamento promovido, ou null.
- */
-export async function promoverListaEspera(
-  tenant: string, servicoId: number, profissionalId: number, dateISO: string, startTime: string,
-): Promise<BookingRow | null> {
-  const servico = await get<{ capacidade: number }>(
-    "SELECT capacidade FROM servicos WHERE id = ? AND tenant_id = ?", [servicoId, tenant],
-  );
-  const capacidade = servico?.capacidade ?? 0;
-  const ocupadas = await vagasOcupadas(tenant, servicoId, profissionalId, dateISO, startTime);
-  if (ocupadas >= capacidade) return null;
-  const proximo = await get<BookingRow>(
-    `${BOOKING_SELECT} WHERE b.tenant_id = ? AND b.servico_id = ? AND b.profissional_id = ? AND b.scheduled_date = ? AND b.start_time = ? AND b.status = 'lista_espera' ORDER BY b.created_at ASC, b.id ASC`,
-    [tenant, servicoId, profissionalId, dateISO, startTime],
-  );
-  if (!proximo) return null;
-  await run(
-    "UPDATE agendamentos SET status = 'agendado', updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
-    [proximo.id, tenant],
-  );
-  return { ...proximo, status: "agendado" };
+  return (row?.count ?? 0) > 0;
 }
 
 /** Formata o caixa do dia em texto (para o painel). */
