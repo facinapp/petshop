@@ -33,16 +33,16 @@ test("access: verifyAccessJwt aceita JWT RS256 válido e rejeita o resto", async
   jwk.kid = "test-key-1";
   const jwks = { keys: [jwk as JsonWebKey] };
   const team = "facin.cloudflareaccess.com";
-  const aud = "aud-do-estudio";
+  const aud = "aud-do-petshop";
   const now = Math.floor(Date.now() / 1000);
   const good = await signRs256(
     { alg: "RS256", kid: "test-key-1" },
-    { email: "dona@estudio.com", aud, iss: `https://${team}/`, exp: now + 3600 },
+    { email: "dona@petshop.com", aud, iss: `https://${team}/`, exp: now + 3600 },
     pair.privateKey,
   );
   const claims = await verifyAccessJwt(good, jwks, team, aud);
   assert.ok(claims);
-  assert.equal(claims?.email, "dona@estudio.com");
+  assert.equal(claims?.email, "dona@petshop.com");
   // Audiência errada.
   const wrongAud = await signRs256(
     { alg: "RS256", kid: "test-key-1" },
@@ -60,7 +60,7 @@ test("access: verifyAccessJwt aceita JWT RS256 válido e rejeita o resto", async
   // kid desconhecido.
   const unknownKid = await signRs256(
     { alg: "RS256", kid: "outra-chave" },
-    { email: "dona@estudio.com", aud, iss: `https://${team}/`, exp: now + 3600 },
+    { email: "dona@petshop.com", aud, iss: `https://${team}/`, exp: now + 3600 },
     pair.privateKey,
   );
   assert.equal(await verifyAccessJwt(unknownKid, jwks, team, aud), null);
