@@ -1,4 +1,4 @@
-/** Configurações do estúdio — horários, antecedência, lembretes, sinal e assinatura. */
+/** Configurações do pet shop — horários, antecedência, lembretes, sinal e assinatura. */
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 
@@ -21,7 +21,7 @@ interface Settings {
   sinal_valor: number;
   assinatura_nome: string;
   assinatura_preco: number;
-  assinatura_aulas_mes: number;
+  assinatura_banhos_mes: number;
   assinatura_ativo: boolean;
   dias_semana: string[];
 }
@@ -62,11 +62,11 @@ export function SettingsView() {
       {erro && <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>}
       {ok && <p style={{ color: "#0D4F2F", background: "#E3F1EA", borderRadius: 12, padding: 12 }}>{ok}</p>}
 
-      <h3 style={{ fontSize: 18, margin: "8px 0 12px" }}>O estúdio</h3>
-      <label class="label" htmlFor="cfg-nome">Nome do estúdio</label>
+      <h3 style={{ fontSize: 18, margin: "8px 0 12px" }}>A loja</h3>
+      <label class="label" htmlFor="cfg-nome">Nome do pet shop</label>
       <input id="cfg-nome" class="field" value={settings.nome} onInput={(e) => setSettings({ ...settings, nome: (e.target as HTMLInputElement).value })} />
       <div style={{ marginTop: 12 }}>
-        <label class="label" htmlFor="cfg-wa">WhatsApp do estúdio</label>
+        <label class="label" htmlFor="cfg-wa">WhatsApp da loja</label>
         <input id="cfg-wa" class="field" inputMode="tel" placeholder="(00) 00000-0000" value={settings.whatsapp} onInput={(e) => setSettings({ ...settings, whatsapp: (e.target as HTMLInputElement).value })} />
       </div>
       <div style={{ marginTop: 12 }}>
@@ -128,7 +128,7 @@ export function SettingsView() {
           />
         </div>
         <div style={{ flex: 1 }}>
-          <label class="label" htmlFor="cfg-int">Intervalo entre aulas (min)</label>
+          <label class="label" htmlFor="cfg-int">Intervalo entre horários (min)</label>
           <input
             id="cfg-int" class="field" inputMode="numeric" type="number" min={15}
             value={settings.intervalo_min}
@@ -138,7 +138,7 @@ export function SettingsView() {
       </div>
 
       <h3 style={{ fontSize: 18, margin: "24px 0 12px" }}>Lembretes e retorno</h3>
-      <label class="label" htmlFor="cfg-jan">Lembretes antes da aula (minutos, separados por vírgula)</label>
+      <label class="label" htmlFor="cfg-jan">Lembretes antes do banho (minutos, separados por vírgula)</label>
       <input
         id="cfg-jan" class="field" placeholder="1440, 120"
         value={settings.lembrete_janelas.join(", ")}
@@ -148,7 +148,7 @@ export function SettingsView() {
         }}
       />
       <div style={{ marginTop: 12 }}>
-        <label class="label" htmlFor="cfg-ret">Dias sem visita para entrar em "Hora de voltar"</label>
+        <label class="label" htmlFor="cfg-ret">Dias sem banho para entrar em Hora de voltar</label>
         <input
           id="cfg-ret" class="field" inputMode="numeric" type="number" min={1}
           value={settings.retorno_dias}
@@ -178,7 +178,7 @@ export function SettingsView() {
         </div>
       )}
 
-      <h3 style={{ fontSize: 18, margin: "24px 0 12px" }}>Assinatura do estúdio</h3>
+      <h3 style={{ fontSize: 18, margin: "24px 0 12px" }}>Assinatura de banhos</h3>
       <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 12 }}>
         <input
           type="checkbox"
@@ -190,7 +190,7 @@ export function SettingsView() {
       </label>
       <label class="label" htmlFor="cfg-ass-nome">Nome da assinatura</label>
       <input
-        id="cfg-ass-nome" class="field" placeholder="Ex.: Mensal ilimitado"
+        id="cfg-ass-nome" class="field" placeholder="Ex.: Banho todo mês"
         value={settings.assinatura_nome}
         onInput={(e) => setSettings({ ...settings, assinatura_nome: (e.target as HTMLInputElement).value })}
       />
@@ -204,11 +204,11 @@ export function SettingsView() {
           />
         </div>
         <div style={{ flex: 1 }}>
-          <label class="label" htmlFor="cfg-ass-a">Aulas por mês</label>
+          <label class="label" htmlFor="cfg-ass-b">Banhos por mês</label>
           <input
-            id="cfg-ass-a" class="field" inputMode="numeric" type="number" min={0}
-            value={settings.assinatura_aulas_mes}
-            onInput={(e) => setSettings({ ...settings, assinatura_aulas_mes: Number((e.target as HTMLInputElement).value) })}
+            id="cfg-ass-b" class="field" inputMode="numeric" type="number" min={0}
+            value={settings.assinatura_banhos_mes}
+            onInput={(e) => setSettings({ ...settings, assinatura_banhos_mes: Number((e.target as HTMLInputElement).value) })}
           />
         </div>
       </div>

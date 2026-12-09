@@ -1,4 +1,4 @@
-/** Cliente HTTP mínimo do facin-estudio (fetch + JSON). */
+/** Cliente HTTP do facin pet shop (fetch + JSON). */
 
 const TOKEN_KEY = "facin_token";
 const TENANT_KEY = "facin_tenant";
@@ -16,7 +16,7 @@ export function setToken(token: string | null, tenant?: string): void {
     if (token) localStorage.setItem(TOKEN_KEY, token);
     else localStorage.removeItem(TOKEN_KEY);
     if (tenant) localStorage.setItem(TENANT_KEY, tenant);
-  } catch { /* sem storage — segue sem sessão */ }
+  } catch { /* sem storage */ }
 }
 
 export function getTenant(): string | null {
@@ -43,18 +43,22 @@ export async function api<T>(method: string, path: string, body?: unknown): Prom
   return data as T;
 }
 
-export interface Aula {
+export interface Servico {
   id: number;
   name: string;
   description: string;
   duration: number;
+  preco_p: number;
+  preco_m: number;
+  preco_g: number;
   price: number;
+  preco_a_partir: number;
   capacidade: number;
   color: string;
   category: string;
 }
 
-export interface Professor {
+export interface Profissional {
   id: number;
   name: string;
   title: string;
@@ -62,7 +66,7 @@ export interface Professor {
   comissao_percent?: number;
 }
 
-export interface Aluno {
+export interface Tutor {
   id: number;
   name: string;
   email: string;
@@ -70,6 +74,44 @@ export interface Aluno {
   nao_receber_whatsapp?: number;
   assinante?: number;
   assinatura_desde?: string;
+}
+
+export interface Pet {
+  id: number;
+  tutor_id: number;
+  name: string;
+  especie: string;
+  raca: string;
+  porte: string;
+  peso: number;
+  observacoes: string;
+  tutor_name?: string;
+  tutor_phone?: string;
+}
+
+export interface Vacina {
+  id: number;
+  pet_id: number;
+  nome: string;
+  aplicada_em: string;
+  proxima_dose: string;
+  observacoes?: string;
+}
+
+export interface VacinaAlerta {
+  vacina_id: number;
+  pet_id: number;
+  pet_name: string;
+  tutor_id: number;
+  tutor_name: string;
+  tutor_phone: string;
+  vacina_nome: string;
+  aplicada_em: string;
+  proxima_dose: string;
+  dias_para_dose: number;
+  vencida: boolean;
+  mensagem?: string;
+  whatsapp_link?: string;
 }
 
 export interface Produto {
@@ -85,7 +127,7 @@ export interface Produto {
 export interface Pacote {
   id: number;
   nome: string;
-  aulas_inclusas: number;
+  banhos_inclusos: number;
   preco: number;
   validade_dias: number;
   ativo: number;
@@ -94,9 +136,10 @@ export interface Pacote {
 export interface Agendamento {
   id: number;
   identifier: string;
-  aluno_id: number;
-  aula_id: number;
-  professor_id: number;
+  tutor_id: number;
+  pet_id: number;
+  servico_id: number;
+  profissional_id: number;
   scheduled_date: string;
   start_time: string;
   end_time: string;
@@ -110,18 +153,21 @@ export interface Agendamento {
   credito_origem: string;
   sinal_valor: number;
   sinal_status: string;
-  aluno_name?: string;
-  aluno_phone?: string;
-  aula_name?: string;
-  professor_name?: string;
+  tutor_name?: string;
+  tutor_phone?: string;
+  pet_name?: string;
+  pet_porte?: string;
+  servico_name?: string;
+  profissional_name?: string;
 }
 
 export interface FilaItem {
   id: number;
   agendamento_id: number;
   identifier: string;
-  aluno_name: string;
-  aluno_phone: string;
+  tutor_name: string;
+  tutor_phone: string;
+  pet_name: string;
   tipo: string;
   janela_min: number | null;
   mensagem: string;
@@ -130,4 +176,16 @@ export interface FilaItem {
   whatsapp_link: string;
   scheduled_date: string;
   start_time: string;
+}
+
+export interface RetornoItem {
+  tutor_id: number;
+  tutor_name: string;
+  tutor_phone: string;
+  pet_id: number;
+  pet_name: string;
+  ultima_visita: string;
+  dias_sem_visita: number;
+  mensagem?: string;
+  whatsapp_link?: string;
 }

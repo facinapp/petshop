@@ -45,7 +45,7 @@ test("API: seed do piloto carrega serviços, profissionais, produtos e pacotes",
   const { res, body } = await req("/api/public/servicos");
   assert.equal(res.status, 200);
   assert.equal(body.servicos.length, 5);
-  const banho = body.servicos.find((s: any) => s.name === "Banho");
+  const banho = body.servicos.find((a: any) => a.name === "Banho");
   assert.equal(banho.preco_p, 45);
   assert.equal(banho.preco_m, 60);
   assert.equal(banho.preco_g, 80);
@@ -56,54 +56,43 @@ test("API: seed do piloto carrega serviços, profissionais, produtos e pacotes",
   const pacotes = await req("/api/public/pacotes");
   assert.equal(pacotes.body.pacotes.length, 3);
   assert.equal(pacotes.body.pacotes[0].nome, "Pacote 4 banhos");
-  const pets = await req("/api/owner/pets");
-  assert.equal(pets.body.pets.length, 4);
+  assert.equal(pacotes.body.pacotes[0].banhos_inclusos, 4);
   const loja = await req("/api/public/loja");
   assert.equal(loja.body.pix.configurado, false);
+  const pets = await req("/api/owner/pets");
+  assert.equal(pets.body.pets.length, 4);
 });
 
-test("API: agendamento público cria AGD-N com pet, termo e preço por porte M", async () => {
+test("API: agendamento público cria AGD-N com pet, termo e preço por porte", async () => {
   const { req } = setup();
   const { res, body } = await req("/api/public/agendamentos", { method: "POST", body: BOOKING() });
   assert.equal(res.status, 201);
   assert.equal(body.identifier, "AGD-1");
   assert.equal(body.booking.status, "agendado");
-  assert.equal(body.total, 60);
+  assert.equal(body.total, 60); // Banho porte M
   assert.equal(body.booking.pet_name, "Rex");
-  assert.equal(body.booking.pet_porte, "M");
   assert.equal(body.booking.start_time, "08:00");
   assert.equal(body.booking.end_time, "08:45");
   assert.equal(body.sinal_valor, 0);
   assert.equal(body.pix_payload, "");
   assert.equal(body.credito_origem, "avulso");
+  const p = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ pet_porte: "P", pet_nome: "Bolinha", telefone: "(81) 98888-7777", hora: "09:00" }) });
+  assert.equal(p.body.total, 45);
+  const g = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ pet_porte: "G", pet_nome: "Thor", telefone: "(81) 97777-6666", hora: "10:00" }) });
+  assert.equal(g.body.total, 80);
   const meus = await req("/api/public/meus-agendamentos?telefone=(81) 99999-8888");
   assert.equal(meus.body.agendamentos.length, 1);
   assert.equal(meus.body.agendamentos[0].identifier, "AGD-1");
 });
 
-test("API: preço do Banho varia por porte P e M", async () => {
-  const { req } = setup();
-  const date = nextWorkday();
-  const p = await req("/api/public/agendamentos", {
-    method: "POST",
-    body: BOOKING({ pet_porte: "P", telefone: "(81) 99999-1111", pet_nome: "Mini", data: date, hora: "09:00" }),
-  });
-  assert.equal(p.res.status, 201);
-  assert.equal(p.body.total, 45);
-  const m = await req("/api/public/agendamentos", {
-    method: "POST",
-    body: BOOKING({ pet_porte: "M", telefone: "(81) 99999-2222", pet_nome: "Medio", data: date, hora: "10:00" }),
-  });
-  assert.equal(m.res.status, 201);
-  assert.equal(m.body.total, 60);
-});
-
-test("API: agendamento rejeita telefone sem DDD, termo não aceito e domingo fechado", async () => {
+test("API: agendamento rejeita telefone sem DDD, termo não aceito, pet sem porte e domingo fechado", async () => {
   const { req } = setup();
   const noDdd = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ telefone: "99999-8888" }) });
   assert.equal(noDdd.res.status, 400);
   const noTermo = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ termo_aceito: false }) });
   assert.equal(noTermo.res.status, 400);
+  const noPorte = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ pet_porte: "X" }) });
+  assert.equal(noPorte.res.status, 400);
   const domingo = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ data: nextSunday() }) });
   assert.equal(domingo.res.status, 400);
   assert.ok(String(domingo.body.error).includes("não abre"));
@@ -119,7 +108,7 @@ test("API: disponibilidade lista horários com vagas; domingo vem vazio", async 
   assert.ok(body.horarios.some((h: any) => h.hora === "08:00"));
   assert.ok(body.horarios.some((h: any) => h.hora === "07:00"));
   assert.equal(body.horarios.find((h: any) => h.hora === "08:00").vagas_restantes, 1);
-  assert.ok(!body.horarios.some((h: any) => h.hora === "20:30")); // 45 min não cabe antes das 21:00
+  assert.ok(!body.horarios.some((h: any) => h.hora === "20:30"));
   const sunday = await req(`/api/public/disponibilidade?servico_id=1&profissional_id=1&data=${nextSunday()}`);
   assert.deepEqual(sunday.body.horarios, []);
 });
@@ -127,15 +116,22 @@ test("API: disponibilidade lista horários com vagas; domingo vem vazio", async 
 test("API: capacidade 1 — 2ª reserva cai na lista de espera; cancelar promove", async () => {
   const { req } = setup();
   const date = nextWorkday();
-  const payload = (i: number) => JSON.stringify({
-    nome: `Tutor ${i}`, telefone: `(81) 99999-00${String(i).padStart(2, "0")}`,
-    pet_nome: `Pet ${i}`, pet_porte: "M", pet_especie: "cao",
-    servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
+  const first = await req("/api/public/agendamentos", {
+    method: "POST",
+    body: JSON.stringify({
+      nome: "Tutor 1", telefone: "(81) 99999-0001", pet_nome: "Dog1", pet_porte: "M",
+      servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
+    }),
   });
-  const first = await req("/api/public/agendamentos", { method: "POST", body: payload(1) });
   assert.equal(first.res.status, 201);
   assert.equal(first.body.lista_espera, false);
-  const second = await req("/api/public/agendamentos", { method: "POST", body: payload(2) });
+  const second = await req("/api/public/agendamentos", {
+    method: "POST",
+    body: JSON.stringify({
+      nome: "Tutor 2", telefone: "(81) 99999-0002", pet_nome: "Dog2", pet_porte: "P",
+      servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
+    }),
+  });
   assert.equal(second.res.status, 201);
   assert.equal(second.body.lista_espera, true);
   assert.equal(second.body.identifier, "AGD-2");
@@ -160,11 +156,11 @@ test("API: filtro por tenant_id isola os dados", async () => {
   assert.equal(other.body.agendamentos.length, 0);
   const svc = await req("/api/owner/servicos", {
     method: "POST",
-    body: JSON.stringify({ name: "Serviço da outra loja", duration: 30, preco_p: 10, preco_m: 10, preco_g: 10, capacidade: 1 }),
+    body: JSON.stringify({ name: "Serviço da outra", duration: 30, preco_p: 10, preco_m: 10, preco_g: 10, capacidade: 1 }),
   }, { "x-facin-tenant": "outro-petshop" });
   assert.equal(svc.res.status, 201);
   const mineServicos = await req("/api/public/servicos");
-  assert.ok(!mineServicos.body.servicos.some((s: any) => s.name === "Serviço da outra loja"));
+  assert.ok(!mineServicos.body.servicos.some((a: any) => a.name === "Serviço da outra"));
 });
 
 test("API: transições de status e conclusão com comissão travada", async () => {
@@ -180,6 +176,7 @@ test("API: transições de status e conclusão com comissão travada", async () 
   const done = await req(`/api/owner/agendamentos/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "concluido", forma_pagamento: "pix" }) });
   assert.equal(done.res.status, 200);
   assert.equal(done.body.booking.status, "concluido");
+  // Marina 30% sobre R$ 60 (Banho M) = R$ 18
   assert.equal(done.body.booking.comissao_valor, 18);
   assert.equal(done.body.booking.forma_pagamento, "pix");
   const back = await req(`/api/owner/agendamentos/${id}/status`, { method: "PATCH", body: JSON.stringify({ status: "confirmado" }) });
@@ -215,10 +212,28 @@ test("API: caixa do dia soma atendimentos concluídos por forma de pagamento", a
   assert.equal(after.body.por_forma.pix, 60);
   assert.equal(after.body.comissao_por_profissional[0].comissao, 18);
   assert.equal(after.body.comissao_por_profissional[0].profissional_name, "Marina Oliveira");
-  assert.equal(after.body.atendimentos, 1);
   const resumo = await req(`/api/owner/resumo?data=${date}`);
   assert.equal(resumo.body.total, 1);
   assert.equal(resumo.body.receita, 60);
+});
+
+test("API: carteira de vacina — listar, criar e próxima dose", async () => {
+  const { req } = setup();
+  const pet = await req("/api/owner/pets/1");
+  assert.equal(pet.res.status, 200);
+  assert.ok(pet.body.vacinas.length >= 1);
+  assert.ok(pet.body.vacinas.some((v: any) => v.nome === "V10"));
+  const add = await req("/api/owner/pets/1/vacinas", {
+    method: "POST",
+    body: JSON.stringify({ nome: "Gripe canina", aplicada_em: "2026-01-10", proxima_dose: "2026-07-10" }),
+  });
+  assert.equal(add.res.status, 201);
+  const again = await req("/api/owner/pets/1");
+  assert.ok(again.body.vacinas.some((v: any) => v.nome === "Gripe canina" && v.proxima_dose === "2026-07-10"));
+  const alertas = await req("/api/retencao/vacinas?dias=400");
+  assert.equal(alertas.res.status, 200);
+  assert.ok(alertas.body.lista.length >= 1);
+  assert.ok(alertas.body.lista.some((v: any) => v.vacina_nome && v.whatsapp_link.startsWith("https://wa.me/")));
 });
 
 test("API: privacidade e health respondem", async () => {

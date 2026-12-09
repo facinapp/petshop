@@ -1,4 +1,4 @@
-/** Mensagens do dono — avisos manuais para os alunos, com link wa.me. */
+/** Mensagens do dono — avisos para tutores, com link wa.me. */
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 
@@ -14,9 +14,9 @@ interface Mensagem {
 
 interface Envio {
   id: number;
-  aluno_id: number;
-  aluno_name: string;
-  aluno_phone: string;
+  tutor_id: number;
+  tutor_name: string;
+  tutor_phone: string;
   status: string;
   mensagem: string;
   whatsapp_link: string;
@@ -81,16 +81,16 @@ export function MessagesView() {
 
       <h3 style={{ fontSize: 18, margin: "8px 0 12px" }}>Nova mensagem</h3>
       <p style={{ color: "#57534C", fontSize: 14, margin: "0 0 12px" }}>
-        Use {"{nome}"} para o primeiro nome do aluno. Nada é enviado sozinho: você toca em
-        "Enviar no WhatsApp" e o WhatsApp abre no seu celular, com a mensagem pronta.
+        Use {"{nome}"} para o tutor e {"{pet}"} para o nome do pet. Você toca em Enviar no WhatsApp
+        e a conversa abre no seu celular com o texto pronto.
       </p>
       <label class="label" htmlFor="msg-titulo">Título</label>
-      <input id="msg-titulo" class="field" placeholder="Ex.: Aula extra de sábado" value={titulo} onInput={(e) => setTitulo((e.target as HTMLInputElement).value)} />
+      <input id="msg-titulo" class="field" placeholder="Ex.: Promoção de banho" value={titulo} onInput={(e) => setTitulo((e.target as HTMLInputElement).value)} />
       <div style={{ marginTop: 12 }}>
         <label class="label" htmlFor="msg-texto">Mensagem</label>
         <textarea
           id="msg-texto" class="field" style={{ height: 104, padding: 12, resize: "vertical" }}
-          placeholder="Oi, {nome}! ..."
+          placeholder="Oi, {nome}! O {pet} está com horário livre..."
           value={texto}
           onInput={(e) => setTexto((e.target as HTMLTextAreaElement).value)}
         />
@@ -121,7 +121,7 @@ export function MessagesView() {
           <p style={{ margin: 0, fontWeight: 600 }}>{aberta.titulo}</p>
           {aberta.envios.map((env) => (
             <div key={env.id} style={{ borderTop: "1px solid #D4CEC2", padding: "12px 0" }}>
-              <p style={{ margin: 0, fontWeight: 600 }}>{env.aluno_name}</p>
+              <p style={{ margin: 0, fontWeight: 600 }}>{env.tutor_name}</p>
               <p style={{ margin: "4px 0", color: "#4A4640", fontSize: 14 }}>{env.mensagem}</p>
               {env.status === "enviado" ? (
                 <span class="pill" style={{ background: "#E3F1EA", color: "#0D4F2F" }}>Enviado</span>

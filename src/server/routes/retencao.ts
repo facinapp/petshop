@@ -1,13 +1,13 @@
 /**
- * Retenção — rotas do dono: quem não aparece há um tempo ("Hora de
- * voltar"), com a mensagem pronta de retorno via wa.me.
+ * Retenção — rotas do dono: pet sem banho há um tempo ("Hora de voltar")
+ * e vacinas vencendo/vencidas, com mensagem pronta via wa.me.
  */
 import { Hono } from "hono";
 import { tenantId } from "../lib/tenancy.ts";
 import { requireOwner } from "../lib/auth.ts";
 import { getSettings } from "../lib/settings.ts";
-import { listarRetorno } from "../lib/retencao.ts";
-import { retornoMessage, waMeLink } from "../../shared/mensagens.ts";
+import { listarRetorno, listarVacinasAlerta } from "../lib/retencao.ts";
+import { retornoMessage, vacinaMessage, waMeLink } from "../../shared/mensagens.ts";
 
 export const retencaoRoutes = new Hono();
 
@@ -23,15 +23,37 @@ retencaoRoutes.get("/api/retencao/retorno", async (c) => {
   if (!(await guard(c))) return c.json({ error: "Login necessário." }, 401);
   const tenant = tenantId(c);
   const settings = await getSettings(tenant);
-  const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || "Estúdio Piloto";
+  const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || "Pet Shop Piloto";
   const rows = await listarRetorno(tenant, settings.retorno_dias, todayISO());
   const lista = rows.map((r) => {
     const mensagem = retornoMessage({
       shopName,
-      clientName: r.aluno_name,
+      clientName: r.tutor_name,
+      petName: r.pet_name,
       diasSemVisita: r.dias_sem_visita,
     });
-    return { ...r, mensagem, whatsapp_link: waMeLink(r.aluno_phone, mensagem) };
+    return { ...r, mensagem, whatsapp_link: waMeLink(r.tutor_phone, mensagem) };
   });
   return c.json({ retorno_dias: settings.retorno_dias, lista });
+});
+
+retencaoRoutes.get("/api/retencao/vacinas", async (c) => {
+  if (!(await guard(c))) return c.json({ error: "Login necessário." }, 401);
+  const tenant = tenantId(c);
+  const settings = await getSettings(tenant);
+  const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || "Pet Shop Piloto";
+  const dias = Number(c.req.query("dias") ?? 30);
+  const rows = await listarVacinasAlerta(tenant, todayISO(), Number.isFinite(dias) ? dias : 30);
+  const lista = rows.map((r) => {
+    const mensagem = vacinaMessage({
+      shopName,
+      clientName: r.tutor_name,
+      petName: r.pet_name,
+      vacinaNome: r.vacina_nome,
+      proximaDose: r.proxima_dose,
+      vencida: r.vencida,
+    });
+    return { ...r, mensagem, whatsapp_link: waMeLink(r.tutor_phone, mensagem) };
+  });
+  return c.json({ lista });
 });
