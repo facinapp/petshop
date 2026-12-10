@@ -122,9 +122,21 @@ function Hoje() {
   const [retorno, setRetorno] = useState<RetornoItem[]>([]);
   const [vacinas, setVacinas] = useState<VacinaAlerta[]>([]);
   const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
   const [forma, setForma] = useState<Record<number, string>>({});
+  const [carregando, setCarregando] = useState(true);
+  const [mostrarNovo, setMostrarNovo] = useState(false);
+  const [servicos, setServicos] = useState<Array<{ id: number; name: string }>>([]);
+  const [profissionais, setProfissionais] = useState<Array<{ id: number; name: string }>>([]);
+  const [novo, setNovo] = useState({
+    nome: "", telefone: "", pet_nome: "", pet_porte: "M",
+    servico_id: 0, profissional_id: 0, hora: "08:00",
+  });
+  const [salvando, setSalvando] = useState(false);
 
   async function carregar(d: string) {
+    setErro("");
+    setCarregando(true);
     try {
       const r = await api<{ total: number; por_status: Record<string, number>; receita: number; proximos: Agendamento[] }>(
         "GET", `/api/owner/resumo?data=${d}`,
@@ -136,14 +148,23 @@ function Hoje() {
       setRetorno(ret.lista);
       const vac = await api<{ lista: VacinaAlerta[] }>("GET", "/api/retencao/vacinas");
       setVacinas(vac.lista);
+      const svc = await api<{ servicos: Array<{ id: number; name: string }> }>("GET", "/api/owner/servicos");
+      setServicos(svc.servicos);
+      const prof = await api<{ profissionais: Array<{ id: number; name: string }> }>("GET", "/api/owner/profissionais");
+      setProfissionais(prof.profissionais);
     } catch (e) {
-      setErro((e as Error).message);
+      setResumo(null);
+      setErro((e as Error).message || "Não foi possível carregar o dia.");
+    } finally {
+      setCarregando(false);
     }
   }
 
   useEffect(() => { carregar(data); }, [data]);
 
   async function mudarStatus(id: number, status: string) {
+    setErro("");
+    setOk("");
     try {
       const body: Record<string, unknown> = { status };
       if (status === "concluido") {
@@ -152,6 +173,7 @@ function Hoje() {
         body.forma_pagamento = f;
       }
       await api("PATCH", `/api/owner/agendamentos/${id}/status`, body);
+      setOk(status === "cancelado" ? "Agendamento cancelado." : status === "concluido" ? "Atendimento concluído." : "Agendamento confirmado.");
       await carregar(data);
     } catch (e) {
       setErro((e as Error).message);
@@ -167,8 +189,53 @@ function Hoje() {
     }
   }
 
+  async function criarAgendamento() {
+    setErro("");
+    setOk("");
+    setSalvando(true);
+    try {
+      if (!novo.nome.trim() || !novo.telefone.trim() || !novo.pet_nome.trim()) {
+        throw new Error("Informe tutor, telefone e nome do pet.");
+      }
+      if (!novo.servico_id || !novo.profissional_id) {
+        throw new Error("Escolha o serviço e o profissional.");
+      }
+      const d = await api<{ ok: boolean; identifier: string }>("POST", "/api/owner/agendamentos", {
+        nome: novo.nome,
+        telefone: novo.telefone,
+        pet_nome: novo.pet_nome,
+        pet_porte: novo.pet_porte,
+        servico_id: novo.servico_id,
+        profissional_id: novo.profissional_id,
+        data,
+        hora: novo.hora,
+      });
+      setOk(`Agendamento ${d.identifier} criado.`);
+      setMostrarNovo(false);
+      setNovo({ nome: "", telefone: "", pet_nome: "", pet_porte: "M", servico_id: 0, profissional_id: 0, hora: "08:00" });
+      await carregar(data);
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
   const confirmacoes = fila.filter((f) => f.tipo === "confirmacao" && f.status === "pendente");
   const lembretes = fila.filter((f) => f.tipo === "lembrete" && f.status === "pendente");
+
+  if (carregando && !resumo) {
+    return <p style={{ color: "#57534C" }}>Carregando...</p>;
+  }
+
+  if (!resumo && erro) {
+    return (
+      <div>
+        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>
+        <button class="btn-primary" style={{ marginTop: 16 }} onClick={() => carregar(data)}>Tentar de novo</button>
+      </div>
+    );
+  }
 
   return (
     <div>
@@ -183,6 +250,56 @@ function Hoje() {
         />
       </div>
       {erro && <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>}
+      {ok && <p style={{ color: "#0D4F2F", background: "#E3F1EA", borderRadius: 12, padding: 12 }}>{ok}</p>}
+
+      <button class="btn-secondary" style={{ marginBottom: 16 }} onClick={() => setMostrarNovo((v) => !v)}>
+        {mostrarNovo ? "Fechar formulário" : "Novo agendamento"}
+      </button>
+      {mostrarNovo && (
+        <div class="card" style={{ marginBottom: 16 }}>
+          <p style={{ margin: "0 0 12px", fontWeight: 600 }}>Agendar banho ou tosa</p>
+          <label class="label" htmlFor="novo-nome">Nome do tutor</label>
+          <input id="novo-nome" class="field" placeholder="Nome completo" value={novo.nome} onInput={(e) => setNovo({ ...novo, nome: (e.target as HTMLInputElement).value })} />
+          <div style={{ marginTop: 12 }}>
+            <label class="label" htmlFor="novo-tel">Telefone com DDD</label>
+            <input id="novo-tel" class="field" inputMode="tel" placeholder="(00) 00000-0000" value={novo.telefone} onInput={(e) => setNovo({ ...novo, telefone: (e.target as HTMLInputElement).value })} />
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <label class="label" htmlFor="novo-pet">Nome do pet</label>
+            <input id="novo-pet" class="field" placeholder="Ex.: Thor" value={novo.pet_nome} onInput={(e) => setNovo({ ...novo, pet_nome: (e.target as HTMLInputElement).value })} />
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <label class="label" htmlFor="novo-porte">Porte</label>
+            <select id="novo-porte" class="field" value={novo.pet_porte} onChange={(e) => setNovo({ ...novo, pet_porte: (e.target as HTMLSelectElement).value })}>
+              <option value="P">Pequeno</option>
+              <option value="M">Médio</option>
+              <option value="G">Grande</option>
+            </select>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <label class="label" htmlFor="novo-servico">Serviço</label>
+            <select id="novo-servico" class="field" value={novo.servico_id} onChange={(e) => setNovo({ ...novo, servico_id: Number((e.target as HTMLSelectElement).value) })}>
+              <option value={0}>Escolha o serviço</option>
+              {servicos.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <label class="label" htmlFor="novo-prof">Profissional</label>
+            <select id="novo-prof" class="field" value={novo.profissional_id} onChange={(e) => setNovo({ ...novo, profissional_id: Number((e.target as HTMLSelectElement).value) })}>
+              <option value={0}>Escolha o profissional</option>
+              {profissionais.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+            </select>
+          </div>
+          <div style={{ marginTop: 12 }}>
+            <label class="label" htmlFor="novo-hora">Horário</label>
+            <input id="novo-hora" class="field" placeholder="08:00" value={novo.hora} onInput={(e) => setNovo({ ...novo, hora: (e.target as HTMLInputElement).value })} />
+          </div>
+          <button class="btn-primary" style={{ marginTop: 16 }} disabled={salvando} onClick={criarAgendamento}>
+            {salvando ? "Salvando..." : "Criar agendamento"}
+          </button>
+        </div>
+      )}
+
       {resumo && (
         <div style={{ display: "flex", gap: 8, marginBottom: 16 }}>
           <div class="card" style={{ flex: 1, textAlign: "center" }}>
@@ -270,7 +387,7 @@ function Hoje() {
       {[...confirmacoes, ...lembretes].map((f) => (
         <div key={f.id} class="card" style={{ marginBottom: 12 }}>
           <p style={{ margin: 0, fontWeight: 600 }}>
-            {f.tutor_name}{f.pet_name ? ` · ${f.pet_name}` : ""} — {f.identifier}
+            {f.tutor_name}{f.pet_name ? ` · ${f.pet_name}` : ""} · {f.identifier}
           </p>
           <p style={{ margin: "4px 0 0", color: "#57534C", fontSize: 13 }}>
             {f.tipo === "confirmacao" ? "Confirmação" : "Lembrete"}
@@ -332,15 +449,23 @@ function PetsTab() {
   const [alertas, setAlertas] = useState<VacinaAlerta[]>([]);
   const [selecionado, setSelecionado] = useState<null | (Pet & { vacinas: Vacina[] })>(null);
   const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(true);
+  const [pronto, setPronto] = useState(false);
 
   async function carregar() {
+    setErro("");
+    setCarregando(true);
     try {
       const p = await api<{ pets: Pet[] }>("GET", "/api/owner/pets");
       setPets(p.pets);
       const vac = await api<{ lista: VacinaAlerta[] }>("GET", "/api/retencao/vacinas");
       setAlertas(vac.lista);
+      setPronto(true);
     } catch (e) {
-      setErro((e as Error).message);
+      setErro((e as Error).message || "Não foi possível carregar os pets.");
+      setPronto(false);
+    } finally {
+      setCarregando(false);
     }
   }
 
@@ -361,6 +486,16 @@ function PetsTab() {
     const vencidas = doPet.filter((a) => a.vencida).length;
     if (vencidas > 0) return `${vencidas} vacina(s) vencida(s)`;
     return `${doPet.length} vacina(s) na janela`;
+  }
+
+  if (carregando && !pronto) return <p style={{ color: "#57534C" }}>Carregando...</p>;
+  if (!pronto && erro) {
+    return (
+      <div>
+        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>
+        <button class="btn-primary" style={{ marginTop: 16 }} onClick={carregar}>Tentar de novo</button>
+      </div>
+    );
   }
 
   return (
@@ -439,13 +574,21 @@ function TutoresTab() {
   const [pacotesTutor, setPacotesTutor] = useState<Array<{ pacote_nome: string; creditos_restantes: number; valido_ate: string }>>([]);
   const [assinatura, setAssinatura] = useState<null | { banhos_mes: number; preco_mensal: number; inicio: string }>(null);
   const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(true);
+  const [pronto, setPronto] = useState(false);
 
   async function carregar() {
+    setErro("");
+    setCarregando(true);
     try {
       const d = await api<{ tutores: Tutor[] }>("GET", "/api/owner/tutores");
       setTutores(d.tutores);
+      setPronto(true);
     } catch (e) {
-      setErro((e as Error).message);
+      setErro((e as Error).message || "Não foi possível carregar os tutores.");
+      setPronto(false);
+    } finally {
+      setCarregando(false);
     }
   }
 
@@ -461,6 +604,16 @@ function TutoresTab() {
     } catch (e) {
       setErro((e as Error).message);
     }
+  }
+
+  if (carregando && !pronto) return <p style={{ color: "#57534C" }}>Carregando...</p>;
+  if (!pronto && erro) {
+    return (
+      <div>
+        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>
+        <button class="btn-primary" style={{ marginTop: 16 }} onClick={carregar}>Tentar de novo</button>
+      </div>
+    );
   }
 
   return (
@@ -523,17 +676,33 @@ function CaixaTab() {
     atendimentos: number; produtos: number; sinais: number;
   }>(null);
   const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(true);
 
   async function carregar(d: string) {
+    setErro("");
+    setCarregando(true);
     try {
       const c = await api<typeof caixa>("GET", `/api/owner/caixa?data=${d}`);
       setCaixa(c);
     } catch (e) {
-      setErro((e as Error).message);
+      setCaixa(null);
+      setErro((e as Error).message || "Não foi possível carregar o caixa.");
+    } finally {
+      setCarregando(false);
     }
   }
 
   useEffect(() => { carregar(data); }, [data]);
+
+  if (carregando && !caixa) return <p style={{ color: "#57534C" }}>Carregando...</p>;
+  if (!caixa && erro) {
+    return (
+      <div>
+        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>
+        <button class="btn-primary" style={{ marginTop: 16 }} onClick={() => carregar(data)}>Tentar de novo</button>
+      </div>
+    );
+  }
 
   return (
     <div>

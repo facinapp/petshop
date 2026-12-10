@@ -23,11 +23,14 @@ publicRoutes.get("/api/public/loja", async (c) => {
   await ensureSeeded();
   const tenant = tenantId(c);
   const settings = await getSettings(tenant);
-  const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || SHOP_DEFAULT;
+  const tenantRow = await get<{ nome: string; whatsapp: string }>(
+    "SELECT nome, whatsapp FROM tenants WHERE tenant_id = ?", [tenant],
+  ).catch(() => null);
+  const shopName = settings.nome || tenantRow?.nome || (c.env?.FACIN_SHOP_NAME as string) || SHOP_DEFAULT;
   return c.json({
     tenant,
-    nome: settings.nome || shopName,
-    whatsapp: settings.whatsapp,
+    nome: shopName,
+    whatsapp: settings.whatsapp || tenantRow?.whatsapp || "",
     endereco: settings.endereco,
     horarios: settings.horarios,
     pix: {
@@ -105,6 +108,25 @@ publicRoutes.get("/api/public/disponibilidade", async (c) => {
         "SELECT id, name FROM profissionais WHERE tenant_id = ? ORDER BY name", [tenant],
       );
   if (profissionais.length === 0) return c.json({ error: "Profissional não encontrado." }, 404);
+  // Folgas e ocupação em lote — evita N+1 (um SELECT por slot × profissional).
+  const profIds = profissionais.map((p) => p.id);
+  const weekday = new Date(
+    Number(data.slice(0, 4)), Number(data.slice(5, 7)) - 1, Number(data.slice(8, 10)), 12,
+  ).getDay();
+  const folgaRows = profIds.length === 0 ? [] : await query<{ profissional_id: number }>(
+    `SELECT profissional_id FROM folgas_profissional
+     WHERE tenant_id = ? AND dia_semana = ? AND profissional_id IN (${profIds.map(() => "?").join(",")})`,
+    [tenant, weekday, ...profIds],
+  );
+  const folgas = new Set(folgaRows.map((r) => r.profissional_id));
+  const ocupados = await query<{ profissional_id: number; start_time: string }>(
+    `SELECT profissional_id, start_time FROM agendamentos
+     WHERE tenant_id = ? AND scheduled_date = ?
+       AND status IN ('agendado', 'confirmado', 'concluido')
+       ${profIds.length ? `AND profissional_id IN (${profIds.map(() => "?").join(",")})` : ""}`,
+    profIds.length ? [tenant, data, ...profIds] : [tenant, data],
+  );
+  const ocupadoSet = new Set(ocupados.map((r) => `${r.profissional_id}|${r.start_time}`));
   const now = new Date();
   const antecedenciaMs = settings.antecedencia_minima_min * 60 * 1000;
   const inicioMin = Number(dia.inicio.slice(0, 2)) * 60 + Number(dia.inicio.slice(3, 5));
@@ -119,8 +141,8 @@ publicRoutes.get("/api/public/disponibilidade", async (c) => {
     if (slot.getTime() - now.getTime() < antecedenciaMs) continue;
     const livres: Array<{ id: number; name: string }> = [];
     for (const prof of profissionais) {
-      if (await isFolga(tenant, prof.id, data)) continue;
-      if (!(await slotOcupado(tenant, prof.id, data, hora))) livres.push(prof);
+      if (folgas.has(prof.id)) continue;
+      if (!ocupadoSet.has(`${prof.id}|${hora}`)) livres.push(prof);
     }
     if (livres.length > 0) horarios.push({ hora, livres: livres.length, profissionais: livres });
   }

@@ -33,12 +33,23 @@ export function SettingsView() {
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
   const [carregando, setCarregando] = useState(false);
+  const [carregandoLista, setCarregandoLista] = useState(true);
 
-  useEffect(() => {
-    api<Settings>("GET", "/api/settings")
-      .then(setSettings)
-      .catch((e) => setErro(e.message));
-  }, []);
+  async function carregar() {
+    setErro("");
+    setCarregandoLista(true);
+    try {
+      const d = await api<Settings>("GET", "/api/settings");
+      setSettings(d);
+    } catch (e) {
+      setSettings(null);
+      setErro((e as Error).message || "Não foi possível carregar as configurações.");
+    } finally {
+      setCarregandoLista(false);
+    }
+  }
+
+  useEffect(() => { carregar(); }, []);
 
   async function salvar() {
     if (!settings) return;
@@ -55,7 +66,22 @@ export function SettingsView() {
     }
   }
 
-  if (!settings) return <p style={{ color: "#57534C" }}>Carregando...</p>;
+  if (carregandoLista && !settings) {
+    return <p style={{ color: "#57534C" }}>Carregando...</p>;
+  }
+
+  if (!settings) {
+    return (
+      <div>
+        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>
+          {erro || "Não foi possível carregar as configurações."}
+        </p>
+        <button class="btn-primary" style={{ marginTop: 16 }} onClick={carregar}>
+          Tentar de novo
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div>

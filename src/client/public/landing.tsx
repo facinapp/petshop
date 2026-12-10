@@ -11,24 +11,45 @@ export function Landing() {
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [profissionais, setProfissionais] = useState<Profissional[]>([]);
   const [erro, setErro] = useState("");
+  const [carregando, setCarregando] = useState(true);
 
-  useEffect(() => {
-    api<{ nome: string }>("GET", "/api/public/loja")
-      .then((d) => setNome(d.nome || "Pet Shop Piloto"))
-      .catch(() => {});
-    api<{ servicos: Servico[] }>("GET", "/api/public/servicos")
-      .then((d) => setServicos(d.servicos))
-      .catch((e) => setErro(e.message));
-    api<{ profissionais: Profissional[] }>("GET", "/api/public/profissionais")
-      .then((d) => setProfissionais(d.profissionais))
-      .catch(() => {});
-  }, []);
+  async function carregar() {
+    setErro("");
+    setCarregando(true);
+    try {
+      const loja = await api<{ nome: string }>("GET", "/api/public/loja");
+      setNome(loja.nome || "Pet Shop Piloto");
+      const svc = await api<{ servicos: Servico[] }>("GET", "/api/public/servicos");
+      setServicos(svc.servicos);
+      const prof = await api<{ profissionais: Profissional[] }>("GET", "/api/public/profissionais");
+      setProfissionais(prof.profissionais);
+    } catch (e) {
+      setErro((e as Error).message || "Não foi possível carregar a página.");
+    } finally {
+      setCarregando(false);
+    }
+  }
+
+  useEffect(() => { carregar(); }, []);
+
+  if (carregando && servicos.length === 0 && !erro) {
+    return <p style={{ padding: 20, color: "#57534C" }}>Carregando...</p>;
+  }
+
+  if (erro && servicos.length === 0) {
+    return (
+      <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
+        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>
+        <button class="btn-primary" style={{ marginTop: 16 }} onClick={carregar}>Tentar de novo</button>
+      </div>
+    );
+  }
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
       <header style={{ padding: "24px 0 8px" }}>
         <p style={{ margin: 0, fontWeight: 700, fontSize: 28, color: "#12663D", letterSpacing: "-0.02em" }}>facin</p>
-        <h1 style={{ margin: "12px 0 8px", fontSize: 32, lineHeight: 1.15, letterSpacing: "-0.02em" }}>Banho e tosa no horário certo</h1>
+        <h1 style={{ margin: "12px 0 8px", fontSize: 32, lineHeight: 1.15, letterSpacing: "-0.02em" }}>{nome}</h1>
         <p style={{ margin: 0, color: "#4A4640", fontSize: 17 }}>
           Escolha o serviço, o profissional e o horário do seu pet. Sem app, sem cadastro.
         </p>

@@ -28,14 +28,23 @@ export function MessagesView() {
   const [texto, setTexto] = useState("");
   const [aberta, setAberta] = useState<null | { id: number; titulo: string; envios: Envio[] }>(null);
   const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
   const [carregando, setCarregando] = useState(false);
+  const [carregandoLista, setCarregandoLista] = useState(true);
+  const [pronta, setPronta] = useState(false);
 
   async function carregar() {
+    setErro("");
+    setCarregandoLista(true);
     try {
       const d = await api<{ mensagens: Mensagem[] }>("GET", "/api/mensagens");
       setMensagens(d.mensagens);
+      setPronta(true);
     } catch (e) {
-      setErro((e as Error).message);
+      setErro((e as Error).message || "Não foi possível carregar as mensagens.");
+      setPronta(false);
+    } finally {
+      setCarregandoLista(false);
     }
   }
 
@@ -43,11 +52,13 @@ export function MessagesView() {
 
   async function criar() {
     setErro("");
+    setOk("");
     setCarregando(true);
     try {
       await api("POST", "/api/mensagens", { titulo, mensagem: texto });
       setTitulo("");
       setTexto("");
+      setOk("Mensagem criada.");
       await carregar();
     } catch (e) {
       setErro((e as Error).message);
@@ -75,9 +86,20 @@ export function MessagesView() {
     }
   }
 
+  if (carregandoLista && !pronta) return <p style={{ color: "#57534C" }}>Carregando...</p>;
+  if (!pronta && erro) {
+    return (
+      <div>
+        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>
+        <button class="btn-primary" style={{ marginTop: 16 }} onClick={carregar}>Tentar de novo</button>
+      </div>
+    );
+  }
+
   return (
     <div>
       {erro && <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>}
+      {ok && <p style={{ color: "#0D4F2F", background: "#E3F1EA", borderRadius: 12, padding: 12 }}>{ok}</p>}
 
       <h3 style={{ fontSize: 18, margin: "8px 0 12px" }}>Nova mensagem</h3>
       <p style={{ color: "#57534C", fontSize: 14, margin: "0 0 12px" }}>
