@@ -118,12 +118,12 @@ test("auth conta: token do tenant A não acessa dados do tenant B", async () => 
   }, auth(b.body.token, b.body.tenant));
   assert.equal(svcB.res.status, 201);
 
-  // Token A com header pedindo B: o claim do JWT manda — continua em A.
-  const settingsA = await req("/api/settings", undefined, auth(a.body.token, b.body.tenant));
-  assert.equal(settingsA.res.status, 200);
-  assert.equal(settingsA.body.nome, "Loja Alfa");
+  // Token A com header do B: tenant do token ≠ tenant da requisição → 401.
+  const cruzado = await req("/api/owner/servicos", undefined, auth(a.body.token, b.body.tenant));
+  assert.equal(cruzado.res.status, 401);
 
-  const servicosA = await req("/api/owner/servicos", undefined, auth(a.body.token, b.body.tenant));
+  // Cada token só lê o próprio tenant.
+  const servicosA = await req("/api/owner/servicos", undefined, auth(a.body.token, a.body.tenant));
   assert.equal(servicosA.res.status, 200);
   assert.ok(!servicosA.body.servicos.some((s: any) => s.name === "Serviço secreto Beta"));
 
