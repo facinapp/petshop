@@ -1,6 +1,7 @@
-/** Configurações do pet shop — horários, antecedência, lembretes, sinal e assinatura. */
+/** Tela Ajustes — horários, antecedência, lembretes, sinal e assinatura. */
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
+import { ErrBanner, ErrorState, LoadingSkeleton, OkBanner, ScreenHeader } from "./ui/states";
 
 interface DiaHorario {
   aberto: boolean;
@@ -67,26 +68,21 @@ export function SettingsView() {
   }
 
   if (carregandoLista && !settings) {
-    return <p style={{ color: "#57534C" }}>Carregando...</p>;
+    return <LoadingSkeleton titulo="Carregando ajustes..." linhas={4} />;
   }
 
   if (!settings) {
-    return (
-      <div>
-        <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>
-          {erro || "Não foi possível carregar as configurações."}
-        </p>
-        <button class="btn-primary" style={{ marginTop: 16 }} onClick={carregar}>
-          Tentar de novo
-        </button>
-      </div>
-    );
+    return <ErrorState mensagem={erro || "Não foi possível carregar as configurações."} onRetry={carregar} />;
   }
 
   return (
     <div>
-      {erro && <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>{erro}</p>}
-      {ok && <p style={{ color: "#0D4F2F", background: "#E3F1EA", borderRadius: 12, padding: 12 }}>{ok}</p>}
+      <ScreenHeader
+        titulo="Ajustes"
+        subtitulo="Nome da loja, horários, lembretes, sinal e assinatura."
+      />
+      <ErrBanner mensagem={erro} />
+      <OkBanner mensagem={ok} />
 
       <h3 style={{ fontSize: 18, margin: "8px 0 12px" }}>A loja</h3>
       <label class="label" htmlFor="cfg-nome">Nome do pet shop</label>
