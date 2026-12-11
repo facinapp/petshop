@@ -2,10 +2,13 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, type Agendamento } from "../api";
 import { formatBRL, hojeISO, statusPill } from "../lib/format";
+import { recarregarPlano, usePlano } from "../lib/plano";
 import { DateInput, formatDateInput, parseDateInput } from "./date-input";
+import { UsoDoMes } from "./ui/plano-ui";
 import { EmptyState, ErrBanner, ErrorState, LoadingSkeleton, OkBanner, ScreenHeader } from "./ui/states";
 
-export function HojeView(props: { onIrAgenda?: () => void; onIrLembretes?: () => void }) {
+export function HojeView(props: { onIrAgenda?: () => void; onIrLembretes?: () => void; onIrPlano?: () => void }) {
+  const plano = usePlano();
   const [data, setData] = useState(hojeISO());
   const [resumo, setResumo] = useState<null | {
     total: number; por_status: Record<string, number>; receita: number; proximos: Agendamento[];
@@ -46,6 +49,7 @@ export function HojeView(props: { onIrAgenda?: () => void; onIrLembretes?: () =>
       await api("PATCH", `/api/owner/agendamentos/${id}/status`, body);
       setOk(status === "cancelado" ? "Agendamento cancelado." : status === "concluido" ? "Atendimento concluído." : "Agendamento confirmado.");
       await carregar(data);
+      if (status === "concluido") recarregarPlano();
     } catch (e) {
       setErro((e as Error).message);
     }
@@ -76,6 +80,12 @@ export function HojeView(props: { onIrAgenda?: () => void; onIrLembretes?: () =>
           }}
         />
       </div>
+
+      {plano && (
+        <div style={{ marginBottom: 16 }}>
+          <UsoDoMes plano={plano} compacto onAbrir={props.onIrPlano} />
+        </div>
+      )}
 
       <ErrBanner mensagem={erro} />
       <OkBanner mensagem={ok} />

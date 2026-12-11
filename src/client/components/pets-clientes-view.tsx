@@ -7,11 +7,12 @@ import { EmptyState, ErrBanner, ErrorState, LoadingSkeleton, OkBanner, ScreenHea
 
 type AbaLocal = "pets" | "tutores";
 
-export function PetsClientesView() {
+export function PetsClientesView(props: { onIrPlano?: () => void }) {
   const [aba, setAba] = useState<AbaLocal>("pets");
   const [pets, setPets] = useState<Pet[]>([]);
   const [tutores, setTutores] = useState<Tutor[]>([]);
   const [alertas, setAlertas] = useState<VacinaAlerta[]>([]);
+  const [alertasTravados, setAlertasTravados] = useState(false);
   const [selecionadoPet, setSelecionadoPet] = useState<null | (Pet & { vacinas: Vacina[] })>(null);
   const [selecionadoTutor, setSelecionadoTutor] = useState<Tutor | null>(null);
   const [pacotesTutor, setPacotesTutor] = useState<Array<{ pacote_nome: string; creditos_restantes: number; valido_ate: string }>>([]);
@@ -39,8 +40,9 @@ export function PetsClientesView() {
       setPets(p.pets);
       const t = await api<{ tutores: Tutor[] }>("GET", "/api/owner/tutores");
       setTutores(t.tutores);
-      const vac = await api<{ lista: VacinaAlerta[] }>("GET", "/api/retencao/vacinas");
+      const vac = await api<{ lista: VacinaAlerta[]; bloqueado?: boolean }>("GET", "/api/retencao/vacinas");
       setAlertas(vac.lista);
+      setAlertasTravados(Boolean(vac.bloqueado));
       setPronta(true);
     } catch (e) {
       setPronta(false);
@@ -311,7 +313,7 @@ export function PetsClientesView() {
                   {p.tutor_name} · {labelPorte(p.porte)}
                   {p.raca ? ` · ${p.raca}` : ""}
                 </p>
-                <span
+                {!alertasTravados && <span
                   class="pill"
                   style={{
                     marginTop: 8,
@@ -320,7 +322,7 @@ export function PetsClientesView() {
                   }}
                 >
                   {resumoVacinas(p.id)}
-                </span>
+                </span>}
               </button>
             );
           })}
@@ -341,6 +343,14 @@ export function PetsClientesView() {
               <button class="btn-secondary" style={{ marginTop: 12 }} onClick={abrirEditarPet}>Editar pet</button>
 
               <h3 style={{ fontSize: 16, margin: "16px 0 8px" }}>Vacinas</h3>
+              {alertasTravados && (
+                <p style={{ margin: "0 0 8px", color: "var(--color-text-muted)", fontSize: 13, lineHeight: 1.4 }}>
+                  A carteira fica sempre aqui. O aviso de vacina vencendo é do plano pago.{" "}
+                  {props.onIrPlano && (
+                    <button class="link-inline" onClick={props.onIrPlano}>Ver plano</button>
+                  )}
+                </p>
+              )}
               {selecionadoPet.vacinas.length === 0 && (
                 <p style={{ color: "var(--color-text-muted)", fontSize: 14 }}>Nenhuma vacina registrada.</p>
               )}

@@ -1,5 +1,5 @@
 /**
- * Plano do pet shop — ÚNICO ponto de configuração de teto, carência e preço.
+ * Plano do pet shop: ÚNICO ponto de configuração de teto, carência e preço.
  *
  * Trocar um número aqui muda o servidor inteiro (contador, carência,
  * bloqueio e telas). Nada mais no código carrega esses valores fixos.

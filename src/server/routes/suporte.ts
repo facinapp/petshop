@@ -1,5 +1,5 @@
 /**
- * Suporte facin — ativação MANUAL do plano de um pet shop.
+ * Suporte facin: ativação MANUAL do plano de um pet shop.
  *
  * Sem gateway, sem Pix automático e sem webhook: o time do facin confirma
  * o pagamento por fora e registra aqui. Só responde com o header

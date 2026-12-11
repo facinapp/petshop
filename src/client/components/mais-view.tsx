@@ -12,6 +12,7 @@ const ITENS: Array<{ id: Aba; nome: string; texto: string }> = [
   { id: "lembretes", nome: "Lembretes", texto: "WhatsApp e retornos" },
   { id: "mensagens", nome: "Mensagens", texto: "Avisos para tutores" },
   { id: "ajustes", nome: "Ajustes", texto: "Horários e a loja" },
+  { id: "plano", nome: "Plano", texto: "Uso do mês e o que está liberado" },
 ];
 
 export function MaisView(props: { onAbrir: (aba: Aba) => void }) {

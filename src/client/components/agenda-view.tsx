@@ -2,10 +2,15 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, type Agendamento } from "../api";
 import { formatBRL, formatPhone, hojeISO, statusPill } from "../lib/format";
+import { recarregarPlano, usePlano } from "../lib/plano";
 import { DateInput, formatDateInput, parseDateInput } from "./date-input";
+import { RecursoTravado } from "./ui/plano-ui";
 import { EmptyState, ErrBanner, ErrorState, LoadingSkeleton, OkBanner, ScreenHeader } from "./ui/states";
 
-export function AgendaView() {
+export function AgendaView(props: { onIrPlano?: () => void }) {
+  const plano = usePlano();
+  const novosPausados = plano?.estado === "bloqueado";
+  const vendaLiberada = !plano || plano.recursos.venda_balcao;
   const [data, setData] = useState(hojeISO());
   const [lista, setLista] = useState<Agendamento[]>([]);
   const [detalhe, setDetalhe] = useState<Agendamento | null>(null);
@@ -76,6 +81,7 @@ export function AgendaView() {
       await carregar(data);
     } catch (e) {
       setErro((e as Error).message);
+      recarregarPlano();
     } finally {
       setSalvando(false);
     }
@@ -95,6 +101,7 @@ export function AgendaView() {
       setOk(status === "cancelado" ? "Agendamento cancelado." : status === "concluido" ? "Atendimento concluído." : "Agendamento confirmado.");
       setDetalhe(null);
       await carregar(data);
+      if (status === "concluido") recarregarPlano();
     } catch (e) {
       setErro((e as Error).message);
     }
@@ -154,7 +161,16 @@ export function AgendaView() {
       <ErrBanner mensagem={erro} />
       <OkBanner mensagem={ok} />
 
-      {mostrarNovo && (
+      {mostrarNovo && novosPausados && plano && (
+        <div style={{ marginBottom: 16 }}>
+          <RecursoTravado selo="Teto do mês" titulo={`Novos agendamentos pausados em ${plano.mes.split("-")[1]}/${plano.mes.split("-")[0]}`} onVerPlano={props.onIrPlano}>
+            O plano grátis chegou a {plano.teto} atendimentos concluídos neste mês e a carência de {plano.carencia_horas}h acabou.
+            Os horários já marcados seguem normais: confirme, conclua e receba no caixa como sempre.
+          </RecursoTravado>
+        </div>
+      )}
+
+      {mostrarNovo && !novosPausados && (
         <div class="card" style={{ marginBottom: 16 }}>
           <p style={{ margin: "0 0 12px", fontWeight: 600 }}>Agendar banho ou tosa</p>
           <label class="label" htmlFor="ag-nome">Nome do tutor</label>
@@ -269,7 +285,15 @@ export function AgendaView() {
             )}
           </div>
 
-          {(detalhe.status === "confirmado" || detalhe.status === "concluido") && (
+          {(detalhe.status === "confirmado" || detalhe.status === "concluido") && !vendaLiberada && (
+            <div style={{ marginTop: 16 }}>
+              <RecursoTravado titulo="Venda no balcão" onVerPlano={props.onIrPlano}>
+                Lançar ração, petisco ou shampoo no atendimento faz parte do plano pago. O cadastro de produtos e o estoque seguem liberados.
+              </RecursoTravado>
+            </div>
+          )}
+
+          {(detalhe.status === "confirmado" || detalhe.status === "concluido") && vendaLiberada && (
             <div style={{ marginTop: 16, borderTop: "1px solid var(--color-border-hairline)", paddingTop: 16 }}>
               <p style={{ margin: "0 0 12px", fontWeight: 600 }}>Lançar produto neste atendimento</p>
               <label class="label" htmlFor="ag-prod">Produto</label>

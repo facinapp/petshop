@@ -20,10 +20,13 @@ const TELAS = [
   "settings-view.tsx",
   "mais-view.tsx",
   "login-view.tsx",
+  "plano-view.tsx",
 ];
 
 const PRIMITIVAS = [
   "ui/states.tsx",
+  "ui/plano-ui.tsx",
+  "ui/marca-facin.tsx",
 ];
 
 test("client: cada tela do painel vive em components/", () => {
@@ -62,7 +65,7 @@ test("client: menu Mais lista todos os módulos com nome próprio", () => {
   const mais = readFileSync(join(COMPONENTS, "mais-view.tsx"), "utf8");
   for (const nome of [
     "Hoje", "Agenda", "Pets e clientes", "Serviços", "Pacotes",
-    "Produtos", "Caixa", "Lembretes", "Mensagens", "Ajustes",
+    "Produtos", "Caixa", "Lembretes", "Mensagens", "Ajustes", "Plano",
   ]) {
     assert.match(mais, new RegExp(nome));
   }
@@ -94,4 +97,25 @@ test("client: login e landing carregam identidade da loja", () => {
 test("client: components não está vazio e tem depth de módulo", () => {
   const files = readdirSync(COMPONENTS).filter((f) => f.endsWith(".tsx"));
   assert.ok(files.length >= 12, `esperava ≥12 views, veio ${files.length}`);
+});
+
+test("client: plano mostra uso, teto e estado sem prometer preço", () => {
+  const arquivos = ["plano-view.tsx", "ui/plano-ui.tsx", "ui/marca-facin.tsx"].map((f) => readFileSync(join(COMPONENTS, f), "utf8"));
+  const tudo = arquivos.join("\n") + readFileSync(join(ROOT, "lib/plano.ts"), "utf8");
+  assert.match(tudo, /uso/);
+  assert.match(tudo, /teto/);
+  assert.match(tudo, /carencia/);
+  assert.doesNotMatch(tudo, /R\$|39,90|39\.9|preco/i, "o painel não deve exibir preço");
+  assert.doesNotMatch(tudo, /\u2014|dashboard|trial|onboarding/i);
+  const app = readFileSync(join(ROOT, "app.tsx"), "utf8");
+  assert.match(app, /AvisoPlano/);
+  assert.match(app, /PlanoView/);
+});
+
+test("client: páginas públicas só mostram a marca facin quando o servidor manda", () => {
+  for (const f of ["vitrine.tsx", "agendar.tsx", "landing.tsx"]) {
+    const src = readFileSync(join(ROOT, "public", f), "utf8");
+    assert.match(src, /MarcaFacin/, `${f} sem a linha da marca`);
+    assert.match(src, /marca_facin/, `${f} não respeita o plano`);
+  }
 });
