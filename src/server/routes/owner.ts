@@ -18,6 +18,8 @@ import {
   canTransition, calcularComissao,
 } from "../lib/bookings.ts";
 import { carregarAgendamentoFila, gerarFilaParaAgendamento, cancelarFilaPendente } from "../lib/lembretes.ts";
+import { bloqueioNovoAtendimento, estadoDoPlano, recursoLiberado, registrarAtendimentoConcluido } from "../lib/plano.ts";
+import { PLANO_CONFIG } from "../lib/plano-config.ts";
 import { ensureSeeded } from "../seed.ts";
 
 export const ownerRoutes = new Hono();
@@ -65,6 +67,14 @@ ownerRoutes.get("/api/owner/me", async (c) => {
   const owner = await requireOwnerStrict(c);
   if (!owner) return c.json({ error: "Login necessário." }, 401);
   return c.json({ tenant: owner.tenant, email: owner.email ?? null, iss: owner.iss ?? null });
+});
+
+/* ---------- Plano e uso do mês ---------- */
+
+ownerRoutes.get("/api/owner/plano", async (c) => {
+  if (!(await guard(c))) return c.json({ error: "Login necessário." }, 401);
+  const estado = await estadoDoPlano(tenantId(c));
+  return c.json({ ...estado, carencia_horas: PLANO_CONFIG.carenciaHoras });
 });
 
 /* ---------- Resumo e caixa ---------- */
@@ -153,6 +163,13 @@ ownerRoutes.post("/api/owner/agendamentos", async (c) => {
     servico_id?: number; profissional_id?: number; data?: string; hora?: string; observacoes?: string;
   } | null;
   if (!body) return c.json({ error: "Dados inválidos." }, 400);
+  const bloqueio = await bloqueioNovoAtendimento(tenant);
+  if (bloqueio) {
+    return c.json({
+      error: `O plano grátis chegou a ${bloqueio.teto} atendimentos neste mês e a carência de ${PLANO_CONFIG.carenciaHoras}h acabou. Os horários já marcados seguem normais. Para marcar novos, fale com o facin e ative o plano pago.`,
+      codigo: "limite_do_mes",
+    }, 403);
+  }
   const result = await createBooking(
     {
       tenant,
@@ -211,6 +228,7 @@ ownerRoutes.patch("/api/owner/agendamentos/:id/status", async (c) => {
       [forma, comissao, id, tenant],
     );
     await cancelarFilaPendente(tenant, id);
+    await registrarAtendimentoConcluido(tenant, { id, pet_id: booking.pet_id });
   } else if (to === "cancelado") {
     await cancelBooking(tenant, id);
     await cancelarFilaPendente(tenant, id);
@@ -253,6 +271,13 @@ ownerRoutes.post("/api/owner/agendamentos/:id/produtos", async (c) => {
   if (!Number.isInteger(produtoId) || produtoId <= 0) return c.json({ error: "Escolha o produto." }, 400);
   if (!Number.isInteger(quantidade) || quantidade <= 0) return c.json({ error: "Quantidade inválida." }, 400);
   if (!forma) return c.json({ error: "Informe a forma de pagamento." }, 400);
+  if (!(await recursoLiberado(tenant, "venda_balcao"))) {
+    return c.json({
+      error: "A venda de produtos no balcão faz parte do plano pago. O cadastro e o estoque dos produtos seguem disponíveis.",
+      codigo: "recurso_plano_pago",
+      recurso: "venda_balcao",
+    }, 403);
+  }
   const booking = await getBooking(tenant, id);
   if (!booking) return c.json({ error: "Agendamento não encontrado." }, 404);
   const produto = await get<{ id: number; price: number; stock: number }>(

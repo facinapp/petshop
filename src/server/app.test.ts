@@ -7,10 +7,10 @@ function isoOf(d: Date): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/** Próximo dia útil (seg–sáb) a partir de amanhã. */
+/** Próximo dia de segunda a sexta (o sábado do seed abre às 08h e fecha às 13h). */
 function nextWorkday(): string {
   const d = new Date();
-  do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0);
+  do { d.setDate(d.getDate() + 1); } while (d.getDay() === 0 || d.getDay() === 6);
   return isoOf(d);
 }
 
@@ -184,8 +184,18 @@ test("API: transições de status e conclusão com comissão travada", async () 
   assert.equal(back.res.status, 400);
 });
 
+/** Venda no balcão e avisos de vacina são do plano pago (ativação manual). */
+async function ativarPago(req: ReturnType<typeof setup>["req"], tenant = "default") {
+  const r = await req("/api/suporte/plano", {
+    method: "POST",
+    body: JSON.stringify({ tenant, plano: "pago", observacao: "teste" }),
+  }, { "x-facin-suporte": "segredo-teste" });
+  assert.equal(r.res.status, 200, JSON.stringify(r.body));
+}
+
 test("API: venda de produto baixa o estoque, nunca negativo", async () => {
-  const { req } = setup();
+  const { req } = setup({ FACIN_SUPORTE_TOKEN: "segredo-teste" });
+  await ativarPago(req);
   const created = await req("/api/public/agendamentos", { method: "POST", body: BOOKING() });
   const id = created.body.booking.id as number;
   const tooMuch = await req(`/api/owner/agendamentos/${id}/produtos`, { method: "POST", body: JSON.stringify({ produto_id: 1, quantidade: 21, forma_pagamento: "pix" }) });
@@ -219,7 +229,8 @@ test("API: caixa do dia soma atendimentos concluídos por forma de pagamento", a
 });
 
 test("API: carteira de vacina — listar, criar e próxima dose", async () => {
-  const { req } = setup();
+  const { req } = setup({ FACIN_SUPORTE_TOKEN: "segredo-teste" });
+  await ativarPago(req);
   const pet = await req("/api/owner/pets/1");
   assert.equal(pet.res.status, 200);
   assert.ok(pet.body.vacinas.length >= 1);

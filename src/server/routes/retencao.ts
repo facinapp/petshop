@@ -7,6 +7,7 @@ import { tenantId } from "../lib/tenancy.ts";
 import { requireOwner } from "../lib/auth.ts";
 import { getSettings } from "../lib/settings.ts";
 import { listarRetorno, listarVacinasAlerta } from "../lib/retencao.ts";
+import { recursoLiberado } from "../lib/plano.ts";
 import { retornoMessage, vacinaMessage, waMeLink } from "../../shared/mensagens.ts";
 
 export const retencaoRoutes = new Hono();
@@ -40,6 +41,10 @@ retencaoRoutes.get("/api/retencao/retorno", async (c) => {
 retencaoRoutes.get("/api/retencao/vacinas", async (c) => {
   if (!(await guard(c))) return c.json({ error: "Login necessário." }, 401);
   const tenant = tenantId(c);
+  // A carteira na ficha do pet nunca some por plano; só a lista de avisos é paga.
+  if (!(await recursoLiberado(tenant, "avisos_vacina"))) {
+    return c.json({ lista: [], bloqueado: true, recurso: "avisos_vacina" });
+  }
   const settings = await getSettings(tenant);
   const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || "Pet Shop Piloto";
   const dias = Number(c.req.query("dias") ?? 30);
@@ -55,5 +60,5 @@ retencaoRoutes.get("/api/retencao/vacinas", async (c) => {
     });
     return { ...r, mensagem, whatsapp_link: waMeLink(r.tutor_phone, mensagem) };
   });
-  return c.json({ lista });
+  return c.json({ lista, bloqueado: false });
 });
