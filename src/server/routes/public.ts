@@ -13,11 +13,19 @@ import { createBooking, cancelBooking } from "../lib/create-booking.ts";
 import { getBookingByIdentifier, slotOcupado, listBookingsForTutor } from "../lib/bookings.ts";
 import { carregarAgendamentoFila, gerarFilaParaAgendamento, limparFilaPendente } from "../lib/lembretes.ts";
 import { digitsOnly, isValidPhoneBR, isValidDateBR, minutesToTime } from "../../shared/format.ts";
+import { bloqueioNovoAtendimento, marcaFacinVisivel } from "../lib/plano.ts";
+import { PLANO_CONFIG } from "../lib/plano-config.ts";
 import { ensureSeeded, precoPorPorte } from "../seed.ts";
 
 export const publicRoutes = new Hono();
 
 const SHOP_DEFAULT = "Pet Shop Piloto";
+
+/** Marca facin das páginas públicas: visível no grátis, some no pago. */
+async function marcaPublica(tenant: string): Promise<{ marca_facin: boolean; marca_texto: string }> {
+  const visivel = await marcaFacinVisivel(tenant);
+  return { marca_facin: visivel, marca_texto: visivel ? PLANO_CONFIG.marcaFacin : "" };
+}
 
 publicRoutes.get("/api/public/loja", async (c) => {
   await ensureSeeded();
@@ -36,6 +44,7 @@ publicRoutes.get("/api/public/loja", async (c) => {
     pix: {
       configurado: Boolean(c.env?.FACIN_PIX_CHAVE && c.env?.FACIN_PIX_NOME && c.env?.FACIN_PIX_CIDADE),
     },
+    ...(await marcaPublica(tenant)),
   });
 });
 
@@ -160,6 +169,12 @@ publicRoutes.post("/api/public/agendamentos", async (c) => {
     observacoes?: string; termo_aceito?: boolean;
   } | null;
   if (!body) return c.json({ error: "Dados inválidos." }, 400);
+  if (await bloqueioNovoAtendimento(tenant)) {
+    return c.json({
+      error: "A agenda online deste pet shop está cheia neste mês. Fale com a loja pelo WhatsApp para marcar o banho.",
+      codigo: "limite_do_mes",
+    }, 403);
+  }
   let profissionalId = Number(body.profissional_id ?? 0);
   if (profissionalId === 0) {
     const servico = await get<{ id: number }>(
@@ -221,6 +236,7 @@ publicRoutes.post("/api/public/agendamentos", async (c) => {
     sinal_pix: result.sinalPix ?? "",
     pix_payload: result.pixPayload ?? "",
     booking,
+    ...(await marcaPublica(tenant)),
   }, 201);
 });
 

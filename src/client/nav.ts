@@ -10,6 +10,7 @@ export type Aba =
   | "lembretes"
   | "mensagens"
   | "ajustes"
+  | "plano"
   | "mais";
 
 export const NAV_PRINCIPAL: Array<{ id: Aba; label: string }> = [

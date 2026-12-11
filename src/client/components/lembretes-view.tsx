@@ -2,12 +2,14 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, type FilaItem, type RetornoItem, type VacinaAlerta } from "../api";
 import { formatDateInput } from "./date-input";
+import { RecursoTravado } from "./ui/plano-ui";
 import { EmptyState, ErrBanner, ErrorState, LoadingSkeleton, OkBanner, ScreenHeader } from "./ui/states";
 
-export function LembretesView() {
+export function LembretesView(props: { onIrPlano?: () => void }) {
   const [fila, setFila] = useState<FilaItem[]>([]);
   const [retorno, setRetorno] = useState<RetornoItem[]>([]);
   const [vacinas, setVacinas] = useState<VacinaAlerta[]>([]);
+  const [vacinasTravadas, setVacinasTravadas] = useState(false);
   const [erro, setErro] = useState("");
   const [ok, setOk] = useState("");
   const [carregando, setCarregando] = useState(true);
@@ -21,8 +23,9 @@ export function LembretesView() {
       setFila(f.fila);
       const ret = await api<{ lista: RetornoItem[] }>("GET", "/api/retencao/retorno");
       setRetorno(ret.lista);
-      const vac = await api<{ lista: VacinaAlerta[] }>("GET", "/api/retencao/vacinas");
+      const vac = await api<{ lista: VacinaAlerta[]; bloqueado?: boolean }>("GET", "/api/retencao/vacinas");
       setVacinas(vac.lista);
+      setVacinasTravadas(Boolean(vac.bloqueado));
       setPronta(true);
     } catch (e) {
       setPronta(false);
@@ -52,7 +55,7 @@ export function LembretesView() {
   const confirmacoes = fila.filter((f) => f.tipo === "confirmacao" && f.status === "pendente");
   const lembretes = fila.filter((f) => f.tipo === "lembrete" && f.status === "pendente");
   const pendentes = [...confirmacoes, ...lembretes];
-  const tudoVazio = pendentes.length === 0 && retorno.length === 0 && vacinas.length === 0;
+  const tudoVazio = pendentes.length === 0 && retorno.length === 0 && vacinas.length === 0 && !vacinasTravadas;
 
   return (
     <div>
@@ -114,7 +117,13 @@ export function LembretesView() {
       ))}
 
       <h2 style={{ fontSize: 18, margin: "24px 0 12px" }}>Vacinas vencendo</h2>
-      {vacinas.length === 0 && !tudoVazio && (
+      {vacinasTravadas && (
+        <RecursoTravado titulo="Avisos de vacina vencendo" onVerPlano={props.onIrPlano}>
+          A lista de vacinas vencendo, com a mensagem pronta para o tutor, faz parte do plano pago.
+          A carteira de vacina de cada pet continua guardada e visível na ficha do pet.
+        </RecursoTravado>
+      )}
+      {!vacinasTravadas && vacinas.length === 0 && !tudoVazio && (
         <p style={{ color: "var(--color-text-muted)" }}>Nenhuma vacina na janela de alerta.</p>
       )}
       {vacinas.map((v) => (

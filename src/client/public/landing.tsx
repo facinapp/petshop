@@ -2,6 +2,7 @@
 import { useEffect, useState } from "preact/hooks";
 import { api, type Servico, type Profissional } from "../api";
 import { formatBRL } from "../lib/format";
+import { MarcaFacin, type MarcaPublica } from "../components/ui/marca-facin";
 import { EmptyState, ErrorState, LoadingSkeleton } from "../components/ui/states";
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -13,7 +14,7 @@ type Loja = {
   whatsapp: string;
   endereco: string;
   horarios: Record<string, Horario>;
-};
+} & MarcaPublica;
 
 const HERO_IMG =
   "https://images.unsplash.com/photo-1516734212186-a967f81ad0d7?auto=format&fit=crop&w=1200&q=80";
@@ -73,9 +74,11 @@ export function Landing() {
         aria-label={`Fachada e ambiente de ${nome}`}
       >
         <div class="hero-public-inner">
-          <p style={{ margin: 0, fontWeight: 700, fontSize: 13, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.9 }}>
-            facin
-          </p>
+          {loja?.marca_facin && (
+            <p style={{ margin: 0, fontWeight: 700, fontSize: 13, letterSpacing: "0.08em", textTransform: "uppercase", opacity: 0.9 }}>
+              facin
+            </p>
+          )}
           <h1 style={{ margin: "10px 0 8px", fontSize: 36, lineHeight: 1.1, letterSpacing: "-0.03em" }}>{nome}</h1>
           <p style={{ margin: 0, fontSize: 16, opacity: 0.92, maxWidth: 340 }}>
             Banho e tosa com horário marcado. Escolha o serviço e o profissional do seu pet.
@@ -158,6 +161,7 @@ export function Landing() {
 
       <footer style={{ marginTop: 32, paddingTop: 16, borderTop: "1px solid var(--color-border-hairline)", color: "var(--color-text-muted)", fontSize: 14 }}>
         <p style={{ margin: 0 }}>Agendamento de banho e tosa para {nome}.</p>
+        <MarcaFacin marca={loja} style={{ textAlign: "left", marginTop: 8 }} />
         <p style={{ margin: "8px 0 0" }}>
           <a href="/privacidade" style={{ color: "var(--color-brand)" }}>Política de Privacidade</a>
           {" · "}

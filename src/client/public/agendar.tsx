@@ -1,6 +1,7 @@
 /** Agenda pública em 3 passos: serviço, horário, dados do tutor e do pet. */
 import { useEffect, useState } from "preact/hooks";
 import { api, type Servico, type Profissional, type Agendamento } from "../api";
+import { MarcaFacin, type MarcaPublica } from "../components/ui/marca-facin";
 
 function formatBRL(value: number): string {
   return (value ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -81,6 +82,7 @@ export function Agendar() {
   const [meus, setMeus] = useState<Agendamento[] | null>(null);
   const [okCancel, setOkCancel] = useState("");
   const [listaErro, setListaErro] = useState(false);
+  const [marca, setMarca] = useState<MarcaPublica | null>(null);
 
   const qs = tenantParam ? `?tenant=${encodeURIComponent(tenantParam)}` : "";
 
@@ -89,6 +91,9 @@ export function Agendar() {
     api<{ servicos: Servico[] }>("GET", `/api/public/servicos${qs}`)
       .then((d) => setServicos(d.servicos))
       .catch((e) => { setErro(e.message); setListaErro(true); });
+    api<MarcaPublica>("GET", `/api/public/loja${qs}`)
+      .then(setMarca)
+      .catch(() => {});
     api<{ profissionais: Profissional[] }>("GET", `/api/public/profissionais${qs}`)
       .then((d) => setProfissionais(d.profissionais))
       .catch(() => {});
@@ -129,7 +134,7 @@ export function Agendar() {
       const d = await api<{
         identifier: string; credito_origem: string;
         total: number; sinal_valor: number; pix_payload: string; booking: Agendamento | null;
-      }>("POST", `/api/public/agendamentos${qs}`, {
+      } & MarcaPublica>("POST", `/api/public/agendamentos${qs}`, {
         nome, telefone, email: email || undefined,
         pet_nome: petNome, pet_especie: petEspecie, pet_raca: petRaca,
         pet_porte: petPorte, pet_peso: petPeso ? Number(petPeso) : undefined,
@@ -137,6 +142,7 @@ export function Agendar() {
         data: iso, hora, observacoes, termo_aceito: termo,
       });
       setSucesso(d);
+      if (d.marca_facin !== undefined) setMarca({ marca_facin: d.marca_facin, marca_texto: d.marca_texto });
     } catch (e) {
       setErro((e as Error).message);
     } finally {
@@ -186,7 +192,7 @@ export function Agendar() {
   if (listaErro && servicos.length === 0) {
     return (
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
-        <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 8px" }}>facin</p>
+        {marca?.marca_facin && <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 8px" }}>facin</p>}
         <p style={{ color: "#8B1D1D", background: "#FBE6E4", border: "1px solid #C8524B", borderRadius: 12, padding: 12 }}>
           {erro || "Não foi possível carregar os serviços."}
         </p>
@@ -200,7 +206,7 @@ export function Agendar() {
   if (sucesso) {
     return (
       <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
-        <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 8px" }}>facin</p>
+        {marca?.marca_facin && <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 8px" }}>facin</p>}
         <h1 style={{ fontSize: 28, margin: "0 0 8px" }}>Horário marcado</h1>
         <p style={{ color: "#4A4640", fontSize: 17 }}>
           O horário do seu pet está reservado. O pet shop confirma por WhatsApp.
@@ -291,13 +297,14 @@ export function Agendar() {
         <p style={{ marginTop: 16, textAlign: "center" }}>
           <a href={tenantParam ? `/p/${encodeURIComponent(tenantParam)}` : "/"} style={{ color: "#12663D" }}>Voltar</a>
         </p>
+        <MarcaFacin marca={marca} style={{ marginTop: 24 }} />
       </div>
     );
   }
 
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
-      <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 4px" }}>facin</p>
+      {marca?.marca_facin && <p style={{ fontWeight: 700, fontSize: 28, color: "#12663D", margin: "24px 0 4px" }}>facin</p>}
       <h1 style={{ fontSize: 28, margin: "0 0 4px" }}>Agende o horário</h1>
       <p style={{ color: "#57534C", margin: "0 0 20px" }}>
         {passo === 1 && "1 Serviço"}

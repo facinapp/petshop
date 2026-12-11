@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+- Plano por pet shop (grátis ou pago), ativado manualmente pelo suporte em
+  `POST /api/suporte/plano` com o segredo `FACIN_SUPORTE_TOKEN`.
+- Contador mensal de atendimentos concluídos (por pet, mês de São Paulo, uma vez
+  por agendamento). No grátis, ao chegar a 40 abre uma carência de 72h; depois
+  dela só novos agendamentos param. Caixa, agenda marcada e fichas nunca travam.
+- Avisos de vacina, venda no balcão e página sem a marca facin ficam no plano pago.
+  A carteira de vacina na ficha do pet continua sempre visível.
+- Painel ganha a tela Plano, o medidor do mês na tela Hoje e avisos de carência.
+
+**Upgrading:** aplicar `src/server/migrations/004-plano.sql` no D1 remoto. Para
+ativar planos pelo suporte, cadastrar o secret `FACIN_SUPORTE_TOKEN`; sem ele a
+rota de suporte responde 404.
+
 ## 0.7.1 - 2026-11-17
 
 - Fix upcoming schedule windows so fractional-second start times exclude classes

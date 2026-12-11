@@ -1,6 +1,7 @@
 /** Página pública de um pet shop — /p/<slug>. Um link por empresa. */
 import { useEffect, useState } from "preact/hooks";
 import { api, type Servico, type Profissional } from "../api";
+import { MarcaFacin, type MarcaPublica } from "../components/ui/marca-facin";
 
 function formatBRL(value: number): string {
   return (value ?? 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
@@ -11,6 +12,7 @@ export function Vitrine() {
   const [nome, setNome] = useState("");
   const [servicos, setServicos] = useState<Servico[]>([]);
   const [profissionais, setProfissionais] = useState<Profissional[]>([]);
+  const [marca, setMarca] = useState<MarcaPublica | null>(null);
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(true);
 
@@ -24,8 +26,9 @@ export function Vitrine() {
     setCarregando(true);
     const qs = `?tenant=${encodeURIComponent(slug)}`;
     try {
-      const loja = await api<{ nome: string }>("GET", `/api/public/loja${qs}`);
+      const loja = await api<{ nome: string } & MarcaPublica>("GET", `/api/public/loja${qs}`);
       setNome(loja.nome || slug);
+      setMarca(loja);
       const svc = await api<{ servicos: Servico[] }>("GET", `/api/public/servicos${qs}`);
       setServicos(svc.servicos);
       const prof = await api<{ profissionais: Profissional[] }>("GET", `/api/public/profissionais${qs}`);
@@ -55,7 +58,9 @@ export function Vitrine() {
   return (
     <div style={{ maxWidth: 480, margin: "0 auto", padding: "20px" }}>
       <header style={{ padding: "24px 0 8px" }}>
-        <p style={{ margin: 0, fontWeight: 700, fontSize: 28, color: "#12663D", letterSpacing: "-0.02em" }}>facin</p>
+        {marca?.marca_facin && (
+          <p style={{ margin: 0, fontWeight: 700, fontSize: 28, color: "#12663D", letterSpacing: "-0.02em" }}>facin</p>
+        )}
         <h1 style={{ margin: "12px 0 8px", fontSize: 32, lineHeight: 1.15, letterSpacing: "-0.02em" }}>
           {nome || "Pet shop"}
         </h1>
@@ -98,8 +103,8 @@ export function Vitrine() {
       ))}
 
       <footer style={{ marginTop: 32, paddingTop: 16, borderTop: "1px solid #D4CEC2", color: "#57534C", fontSize: 14 }}>
-        <p style={{ margin: 0 }}>petshop.facin.app é a plataforma de agendamento e gestão para pet shops.</p>
-        <p style={{ margin: "8px 0 0" }}>
+        <MarcaFacin marca={marca} style={{ textAlign: "left", marginBottom: 8 }} />
+        <p style={{ margin: 0 }}>
           <a href="/privacidade" style={{ color: "#12663D" }}>Política de Privacidade</a>
         </p>
       </footer>
