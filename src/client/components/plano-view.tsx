@@ -3,6 +3,7 @@ import { useEffect, useState } from "preact/hooks";
 import { quandoSP, recarregarPlano, usePlano } from "../lib/plano";
 import { ErrorState, LoadingSkeleton, ScreenHeader } from "./ui/states";
 import { UsoDoMes } from "./ui/plano-ui";
+import { AssinarThelinkpays, useThelinkpays } from "./assinar-thelinkpays";
 
 const GRATIS = [
   "Página pública e agendamento do tutor em 3 passos",
@@ -20,6 +21,7 @@ const PAGOS: Array<{ chave: "avisos_vacina" | "venda_balcao" | "sem_marca" | nul
 ];
 
 export function PlanoView() {
+  const tlp = useThelinkpays();
   const plano = usePlano();
   const [tentou, setTentou] = useState(false);
   const [carregando, setCarregando] = useState(!plano);
@@ -112,6 +114,8 @@ export function PlanoView() {
         </div>
       )}
 
+      <AssinarThelinkpays estado={tlp} />
+      {!tlp?.ligado && (<>
       <div class="card ativar-card">
         <p style={{ margin: 0, fontWeight: 700, fontSize: 17 }}>
           {pago ? "Precisa de mais um acesso ou de outra unidade?" : "Quer o plano pago?"}
@@ -128,6 +132,7 @@ export function PlanoView() {
           Falar com o facin
         </a>
       </div>
+      </>)}
     </div>
   );
 }
