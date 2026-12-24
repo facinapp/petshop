@@ -16,7 +16,7 @@ import { nextBookingIdentifier } from "./identifiers.ts";
 import { getSettings, horarioDoDia, isFolga, type Settings } from "./settings.ts";
 import { slotOcupado } from "./bookings.ts";
 import { calcularSinal, mesDe } from "./retencao.ts";
-import { buildPixPayload } from "./pix.ts";
+import { buildPixPayload } from "../core/pix.ts";
 import { precoPorPorte } from "../seed.ts";
 
 export type Porte = "P" | "M" | "G";

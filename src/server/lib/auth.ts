@@ -26,9 +26,27 @@
  * do produto sustenta o painel sozinho.
  */
 import { get, run } from "../db.ts";
-import { signOwnerToken, verifyOwnerToken, hashPin, verifyPin, isValidPin, generateJwtSecret, parseOwnerTokenPayload } from "./owner-crypto.ts";
+import { signOwnerToken, verifyOwnerToken, hashPin, verifyPin, isValidPin, generateJwtSecret } from "../core/cripto.ts";
 import { verifyAccessRequest } from "./access.ts";
 import { tenantId } from "./tenancy.ts";
+
+/**
+ * Lê o claim `tenant` do token SEM verificar a assinatura: serve só para
+ * escolher qual segredo conferir. A verificação de verdade é a do
+ * `verifyOwnerToken` logo depois.
+ */
+function tenantDoToken(token: string): string | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)))) as { tenant?: unknown };
+    return typeof data.tenant === "string" ? data.tenant : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface OwnerClaims {
   tenant: string;
@@ -179,11 +197,11 @@ async function verifyOwnerBearer(
   const auth = c.req?.header?.("authorization") ?? "";
   const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
   if (!token) return null;
-  const payload = parseOwnerTokenPayload(token);
-  if (!payload?.tenant) return null;
+  const doToken = tenantDoToken(token);
+  if (!doToken) return null;
   const explicit = explicitRequestTenant(c);
-  if (explicit && explicit !== payload.tenant) return null;
-  const tenant = payload.tenant;
+  if (explicit && explicit !== doToken) return null;
+  const tenant = doToken;
   const row = await getOwnerAuth(tenant);
   const secret = envSecret(c) ?? row?.jwt_secret ?? null;
   if (!secret) return null;
@@ -259,6 +277,7 @@ export async function requireOwnerStrict(
 }
 
 /** Decodifica o token (sem verificar) para ler o tenant — usado no login Google. */
-export function parseOwnerToken(token: string): { tenant?: string; email?: string } | null {
-  return parseOwnerTokenPayload(token);
+export function parseOwnerToken(token: string): { tenant?: string } | null {
+  const tenant = tenantDoToken(token);
+  return tenant ? { tenant } : null;
 }
