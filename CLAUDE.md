@@ -10,7 +10,7 @@ npm test         # node --test com SQLite em memória; 71 testes em ~1,5 s
 npm run build    # vite build, gera dist/
 ```
 
-Não existe lint nem typecheck: `npx tsc --noEmit` falha no código atual (mais de 200 erros), então não serve de verificação. A prova de que uma mudança funciona é `npm test` e `npm run build` passando. O CI (`.github/workflows/ci.yml`) roda `npm test` em todo PR, mas **não roda o build**: rode `npm run build` à mão. O `guards.yml` audita dependências, não testa o app.
+Não existe lint nem typecheck: `npx tsc --noEmit` falha no código atual (mais de 200 erros), então não serve de verificação. A prova de que uma mudança funciona é `npm test` e `npm run build` passando. O CI (`.github/workflows/ci.yml`) roda `npm ci`, `npm test` e `npm run build` em todo PR.
 
 ## Mapa
 
