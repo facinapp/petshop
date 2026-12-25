@@ -338,16 +338,18 @@ O que o app garante, para que um pet shop que se cadastra nunca alcance os dados
 
 - **Painel só com token do próprio pet shop.** Toda rota do dono exige o token assinado com o segredo do pet shop (`owner_auth.jwt_secret`) e com o pet shop do pedido no token. Não existe modo piloto aberto, Cloudflare Access nem PIN/segredo global (`FACIN_OWNER_PIN`, `FACIN_JWT_SECRET`, `CF_ACCESS_*` foram removidos).
 - **PIN.** `/api/owner/setup` sem login só cria o primeiro PIN do piloto (`default`) numa instalação nova. Um pet shop cadastrado cria o PIN já logado na conta. Nenhum PIN existente é sobrescrito.
-- **Login com Google** confere o ID token no Google (`aud`, `iss`, `exp`, e-mail verificado). Sem `GOOGLE_CLIENT_ID`, a rota responde 503.
-- **Limite de tentativas** (`core/limite.ts`): PIN e senha bloqueiam depois de 5 erros por pet shop/e-mail ou 20 por IP em 15 minutos; cadastro (e-mail ou Google), no máximo 5 por IP por hora. PIN e senha usam PBKDF2 (o hash antigo é refeito no próximo login certo).
+- **Login com Google** confere o ID token no Google (`aud`, `iss`, `exp`, e-mail verificado) e liga a conta só pelo `google_sub`. Um e-mail que já tem conta com senha não entra pelo Google (409: entrar com a senha). Sem `GOOGLE_CLIENT_ID`, a rota responde 503.
+- **Limite de tentativas** (`core/limite.ts`, `tentar`): a tentativa conta antes de conferir, numa instrução só, então pedidos em paralelo não furam o limite. PIN e senha bloqueiam depois de 5 tentativas por pet shop/e-mail ou 20 por IP em 15 minutos, e cada bloqueio seguido dobra; cadastro (e-mail ou Google), no máximo 5 por IP por hora. PIN e senha usam PBKDF2 (o hash antigo é refeito no próximo login certo).
+- **Endereço em uso** é qualquer slug com linha em qualquer tabela do pet shop, não só em `tenants`: o cadastro escolhe outro e a troca de endereço responde 409, sem apagar nada do destino.
 - **Plano pago** só vem do thelinkpays ou do suporte; o dono não marca o pago pelo painel.
 - **Isolamento**: todo id que chega no pedido é conferido no pet shop do pedido, e todo JOIN entre tabelas do pet shop compara o `tenant_id`.
-- **Rota pública** de "meus agendamentos" devolve só data, hora, serviço, profissional, status e o código do agendamento (nada de observações do pet, valores ou dados do tutor).
+- **Rotas públicas**: loja que não existe dá 404. Agendar tem limite de 10 por hora por IP e pet shop; consultar, cancelar e remarcar, 10 em 15 minutos por IP, e exigem o código (`AGD-N`) E o telefone. As respostas trazem só data, hora, serviço, profissional e status (nada de observações do pet, valores ou dados do tutor).
+- **Agenda pública com o telefone de um tutor que já existe** não muda o nome dele nem a ficha do pet e não gasta pacote nem assinatura: o agendamento sai avulso e o dono aplica o crédito no painel (botão "Usar pacote ou assinatura" em Hoje).
 - **Pix por pet shop**: cada pet shop cadastra a própria chave em Ajustes. `FACIN_PIX_*` e `FACIN_SHOP_NAME` do Worker só valem para o piloto `default`.
 - **Código do agendamento** (`AGD-N`) vem de um contador único e atômico, sem repetir.
-- **Troca de endereço** uma vez só, antes do plano pago, levando todas as tabelas do pet shop (plano e uso do mês inclusive).
+- **Troca de endereço** uma vez só, antes do plano pago, numa transação, levando todas as tabelas do pet shop (plano e uso do mês inclusive).
 
-Bancos que já existem precisam da migração `src/server/migrations/005-seguranca.sql` antes do deploy:
+Bancos que já existem precisam da migração `src/server/migrations/005-seguranca.sql` antes do deploy (uma vez só; ela também cria a linha em `tenants` dos pet shops antigos que não tinham):
 
 ```sh
 npx wrangler d1 execute db-petshop --remote --file=src/server/migrations/005-seguranca.sql
