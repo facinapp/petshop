@@ -17,6 +17,9 @@ CREATE TABLE IF NOT EXISTS _meta (
   key TEXT PRIMARY KEY,
   value TEXT NOT NULL DEFAULT ''
 );
+-- Todo pet shop (menos o piloto `default`) tem linha aqui: as rotas públicas
+-- de uma loja sem linha respondem 404. Um endereço está em uso quando
+-- QUALQUER tabela tem linha com ele (lib/endereco.ts), não só esta.
 CREATE TABLE IF NOT EXISTS tenants (
   tenant_id TEXT PRIMARY KEY,
   nome TEXT NOT NULL DEFAULT '',
