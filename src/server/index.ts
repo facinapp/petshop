@@ -23,7 +23,6 @@ export type Env = {
     FACIN_PIX_CHAVE?: string;
     FACIN_PIX_NOME?: string;
     FACIN_PIX_CIDADE?: string;
-    FACIN_WHATSAPP?: string;
     /** Client ID do Google (login com Google). Sem ele, as rotas do Google respondem 503. */
     GOOGLE_CLIENT_ID?: string;
     /** Segredo do suporte para ativar o plano manualmente (/api/suporte/plano). */

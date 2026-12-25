@@ -2,11 +2,18 @@
  * Criação de agendamento — a regra de negócio central do pet shop.
  *
  * Valida: nome do tutor, telefone com DDD, pet (nome e porte), serviço,
- * profissional, data e hora, termo aceito. Resolve o tutor pelo telefone
- * (cria quando não existe) e o pet (cria ou reutiliza pelo nome). Recusa
- * o horário se o profissional já tiver atendimento nesse slot. Resolve o
- * pagamento nesta ordem: crédito de pacote válido -> assinatura ativa com
- * banhos no mês -> avulso (preço do serviço pelo porte). Sinal via Pix
+ * profissional, data e hora, termo aceito. Recusa o horário se o
+ * profissional já tiver atendimento nesse slot (antes de gravar tutor ou
+ * pet). Resolve o tutor pelo telefone (cria quando não existe) e o pet
+ * (cria ou reutiliza pelo nome). Resolve o pagamento nesta ordem: crédito
+ * de pacote válido -> assinatura ativa com banhos no mês -> avulso (preço
+ * do serviço pelo porte).
+ *
+ * Agenda pública (`origem` = agendamento_publico): quem agenda prova só que
+ * sabe um telefone. Então ela NUNCA muda tutor ou pet que já existem (nome,
+ * espécie, raça, porte, peso, observações), não aceita `petId` e não gasta
+ * pacote nem assinatura: o agendamento sai avulso e o dono aplica o
+ * crédito no painel (`aplicarCredito`). Sinal via Pix
  * conforme as configurações, na chave Pix do próprio pet shop (sem chave,
  * o agendamento segue com sinal_status=isento). FACIN_PIX_* do Worker só
  * vale para o tenant piloto.
@@ -97,7 +104,7 @@ async function assinaturaUsoNoMes(tenant: string, tutorId: number, mes: string):
 }
 
 /** Pacote válido do tutor com créditos (o mais antigo primeiro). */
-async function pacoteComCredito(tenant: string, tutorId: number, hojeISO: string): Promise<{ id: number; creditos_restantes: number } | null> {
+export async function pacoteComCredito(tenant: string, tutorId: number, hojeISO: string): Promise<{ id: number; creditos_restantes: number } | null> {
   const rows = await query<{ id: number; creditos_restantes: number }>(
     `SELECT id, creditos_restantes FROM pacotes_tutores
      WHERE tenant_id = ? AND tutor_id = ? AND creditos_restantes > 0 AND valido_ate >= ?
@@ -108,7 +115,7 @@ async function pacoteComCredito(tenant: string, tutorId: number, hojeISO: string
 }
 
 /** Assinatura ativa do tutor com banhos restantes no mês. */
-async function assinaturaComBanhos(tenant: string, tutorId: number, mes: string): Promise<{ id: number; banhos_mes: number } | null> {
+export async function assinaturaComBanhos(tenant: string, tutorId: number, mes: string): Promise<{ id: number; banhos_mes: number } | null> {
   const rows = await query<{ id: number; banhos_mes: number }>(
     `SELECT id, banhos_mes FROM assinaturas
      WHERE tenant_id = ? AND tutor_id = ? AND ativa = 1 ORDER BY inicio DESC LIMIT 1`,
@@ -176,6 +183,12 @@ export async function createBooking(
     return { ok: false, error: `Agende com pelo menos ${settings.antecedencia_minima_min} min de antecedência.` };
   }
 
+  // Antes de gravar tutor ou pet: sem vaga, nada fica gravado.
+  if (await slotOcupado(tenant, profissional.id, input.data, input.hora)) {
+    return { ok: false, error: "Sem vaga neste horário." };
+  }
+
+  const publico = (input.origem ?? "agendamento_publico") === "agendamento_publico";
   let tutor = await get<{ id: number; name: string; assinante: number }>(
     "SELECT id, name, assinante FROM tutores WHERE tenant_id = ? AND phone = ?",
     [tenant, telefone],
@@ -186,11 +199,11 @@ export async function createBooking(
       [tenant, nome, (input.email ?? "").trim(), telefone],
     );
     tutor = { id: Number(res.lastInsertRowid), name: nome, assinante: 0 };
-  } else if (tutor.name !== nome) {
+  } else if (!publico && tutor.name !== nome) {
     await run("UPDATE tutores SET name = ? WHERE id = ? AND tenant_id = ?", [nome, tutor.id, tenant]);
   }
 
-  let petId = Number(input.petId ?? 0);
+  let petId = publico ? 0 : Number(input.petId ?? 0);
   if (petId > 0) {
     const pet = await get<{ id: number; tutor_id: number }>(
       "SELECT id, tutor_id FROM pets WHERE id = ? AND tenant_id = ?",
@@ -215,7 +228,10 @@ export async function createBooking(
       "SELECT id FROM pets WHERE tenant_id = ? AND tutor_id = ? AND lower(name) = lower(?) ORDER BY id ASC LIMIT 1",
       [tenant, tutor.id, petNome],
     );
-    if (existente) {
+    if (existente && publico) {
+      // Pet já cadastrado: a agenda pública só usa o pet, sem mexer na ficha.
+      petId = existente.id;
+    } else if (existente) {
       petId = existente.id;
       await run(
         "UPDATE pets SET especie = ?, raca = ?, porte = ?, peso = ?, observacoes = ?, updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
@@ -247,20 +263,16 @@ export async function createBooking(
     }
   }
 
-  if (await slotOcupado(tenant, profissional.id, input.data, input.hora)) {
-    return { ok: false, error: "Sem vaga neste horário." };
-  }
-
   const hojeISO = now.toISOString().slice(0, 10);
   const mes = mesDe(input.data);
   let creditoOrigem = "avulso";
   let total = precoPorPorte(servico, porte);
   let pacoteUsado: { id: number; creditos_restantes: number } | null = null;
-  pacoteUsado = await pacoteComCredito(tenant, tutor.id, hojeISO);
+  pacoteUsado = publico ? null : await pacoteComCredito(tenant, tutor.id, hojeISO);
   if (pacoteUsado) {
     creditoOrigem = "pacote";
     total = 0;
-  } else {
+  } else if (!publico) {
     const assinatura = await assinaturaComBanhos(tenant, tutor.id, mes);
     if (assinatura) {
       creditoOrigem = "assinatura";
@@ -289,7 +301,7 @@ export async function createBooking(
   const bookingId = Number(res.lastInsertRowid);
   if (pacoteUsado) {
     await run(
-      "UPDATE pacotes_tutores SET creditos_restantes = creditos_restantes - 1 WHERE id = ? AND tenant_id = ?",
+      "UPDATE pacotes_tutores SET creditos_restantes = creditos_restantes - 1 WHERE id = ? AND tenant_id = ? AND creditos_restantes > 0",
       [pacoteUsado.id, tenant],
     );
   }
@@ -305,6 +317,51 @@ export async function createBooking(
     sinalPix,
     pixPayload,
   };
+}
+
+/**
+ * O dono aplica o pacote ou a assinatura do tutor num agendamento avulso
+ * (ex.: o que veio da agenda pública). Zera o total e o sinal pendente.
+ */
+export async function aplicarCredito(
+  tenant: string, bookingId: number, now: Date = new Date(),
+): Promise<{ ok: boolean; error?: string; creditoOrigem?: string }> {
+  const booking = await get<{ id: number; status: string; credito_origem: string; tutor_id: number; scheduled_date: string; sinal_status: string }>(
+    "SELECT id, status, credito_origem, tutor_id, scheduled_date, sinal_status FROM agendamentos WHERE id = ? AND tenant_id = ?",
+    [bookingId, tenant],
+  );
+  if (!booking) return { ok: false, error: "Agendamento não encontrado." };
+  if (booking.status !== "agendado" && booking.status !== "confirmado") {
+    return { ok: false, error: "Só dá para usar o crédito num agendamento em aberto." };
+  }
+  if (booking.credito_origem !== "avulso") return { ok: false, error: "Este agendamento já usa pacote ou assinatura." };
+  if (booking.sinal_status === "confirmado") {
+    return { ok: false, error: "O sinal deste agendamento já foi pago. Acerte a diferença no caixa." };
+  }
+  const zerar = "total = 0, sinal_valor = 0, sinal_status = 'isento', sinal_pix = '', updated_at = datetime('now')";
+  const pacote = await pacoteComCredito(tenant, booking.tutor_id, now.toISOString().slice(0, 10));
+  if (pacote) {
+    const res = await run(
+      "UPDATE pacotes_tutores SET creditos_restantes = creditos_restantes - 1 WHERE id = ? AND tenant_id = ? AND creditos_restantes > 0",
+      [pacote.id, tenant],
+    );
+    if (res.changes) {
+      await run(
+        `UPDATE agendamentos SET credito_origem = 'pacote', ${zerar} WHERE id = ? AND tenant_id = ?`,
+        [booking.id, tenant],
+      );
+      return { ok: true, creditoOrigem: "pacote" };
+    }
+  }
+  const assinatura = await assinaturaComBanhos(tenant, booking.tutor_id, mesDe(booking.scheduled_date));
+  if (assinatura) {
+    await run(
+      `UPDATE agendamentos SET credito_origem = 'assinatura', ${zerar} WHERE id = ? AND tenant_id = ?`,
+      [booking.id, tenant],
+    );
+    return { ok: true, creditoOrigem: "assinatura" };
+  }
+  return { ok: false, error: "Este tutor não tem pacote nem assinatura com banho disponível." };
 }
 
 /** Cancela um agendamento e devolve o crédito (pacote ou assinatura). */

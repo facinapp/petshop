@@ -147,6 +147,25 @@ export function HojeView(props: { onIrAgenda?: () => void; onIrLembretes?: () =>
                 </button>
               </p>
             )}
+            {b.credito_origem === "avulso" && b.origem === "agendamento_publico" && (b.status === "agendado" || b.status === "confirmado") && (
+              <p style={{ margin: "8px 0 0", color: "var(--color-text-secondary)", fontSize: 14 }}>
+                Marcado pela agenda online, cobrado avulso.
+                <button
+                  class="btn-ghost"
+                  style={{ marginLeft: 8, padding: 0, minHeight: 0 }}
+                  onClick={async () => {
+                    try {
+                      await api("POST", `/api/owner/agendamentos/${b.id}/usar-credito`);
+                      await carregar(data);
+                    } catch (e) {
+                      window.alert((e as Error).message);
+                    }
+                  }}
+                >
+                  Usar pacote ou assinatura
+                </button>
+              </p>
+            )}
             <div class="touch-row">
               {b.status === "agendado" && (
                 <button class="btn-secondary" onClick={() => mudarStatus(b.id, "confirmado")}>Confirmar</button>

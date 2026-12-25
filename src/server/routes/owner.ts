@@ -11,11 +11,10 @@ import { get, query, run } from "../db.ts";
 import { tenantId } from "../lib/tenancy.ts";
 import { requireOwner, requireOwnerStrict, setupOwnerPin, loginOwnerPin, ownerHasPin, criarPinDaConta } from "../lib/auth.ts";
 import {
-  LIMITE_CONTA, LIMITE_IP, ipDoPedido, segundosBloqueado, registrarTentativa,
-  limparTentativas, mensagemBloqueio,
+  LIMITE_CONTA, LIMITE_IP, ipDoPedido, tentar, limparTentativas, mensagemBloqueio,
 } from "../core/limite.ts";
 import { getSettings, nomeDaLoja } from "../lib/settings.ts";
-import { createBooking, cancelBooking } from "../lib/create-booking.ts";
+import { createBooking, cancelBooking, aplicarCredito } from "../lib/create-booking.ts";
 import {
   getBooking, listBookingsForDate, listBookingsForPet, caixaDoDia, resumoDoDia,
   canTransition, calcularComissao,
@@ -65,16 +64,14 @@ ownerRoutes.post("/api/owner/setup", async (c) => {
 ownerRoutes.post("/api/owner/login", async (c) => {
   const tenant = tenantId(c);
   const body = await c.req.json().catch(() => null) as { pin?: string } | null;
-  const chaves = [`pin:${tenant}`, `ip:${ipDoPedido(c)}`];
-  const espera = await segundosBloqueado(chaves);
+  // Conta a tentativa ANTES de conferir o PIN (numa instrução só): 30
+  // pedidos em paralelo não passam de 5 conferências.
+  const chaveConta = `pin:${tenant}`;
+  const espera = await tentar([[chaveConta, LIMITE_CONTA], [`ip:${ipDoPedido(c)}`, LIMITE_IP]]);
   if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
   const result = await loginOwnerPin(c, tenant, String(body?.pin ?? ""));
-  if (!result.ok) {
-    await registrarTentativa(chaves[0], LIMITE_CONTA);
-    await registrarTentativa(chaves[1], LIMITE_IP);
-    return c.json({ error: result.error }, 401);
-  }
-  await limparTentativas(chaves[0]);
+  if (!result.ok) return c.json({ error: result.error }, 401);
+  await limparTentativas(chaveConta);
   return c.json({ ok: true, token: result.token, tenant });
 });
 
@@ -277,6 +274,17 @@ ownerRoutes.post("/api/owner/agendamentos/:id/sinal-confirmado", async (c) => {
     [id, tenant],
   );
   return c.json({ ok: true });
+});
+
+// A agenda pública nunca gasta pacote nem assinatura (quem agenda só prova
+// que sabe o telefone): o dono confere o tutor e aplica o crédito aqui.
+ownerRoutes.post("/api/owner/agendamentos/:id/usar-credito", async (c) => {
+  if (!(await guard(c))) return c.json({ error: "Login necessário." }, 401);
+  const tenant = tenantId(c);
+  const result = await aplicarCredito(tenant, Number(c.req.param("id")));
+  if (!result.ok) return c.json({ error: result.error }, result.error === "Agendamento não encontrado." ? 404 : 400);
+  const updated = await getBooking(tenant, Number(c.req.param("id")));
+  return c.json({ ok: true, credito_origem: result.creditoOrigem, booking: updated });
 });
 
 ownerRoutes.post("/api/owner/agendamentos/:id/produtos", async (c) => {

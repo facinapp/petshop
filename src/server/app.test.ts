@@ -71,17 +71,19 @@ test("API: agendamento público cria AGD-N com pet, termo e preço por porte", a
   assert.equal(body.identifier, "AGD-1");
   assert.equal(body.booking.status, "agendado");
   assert.equal(body.total, 60); // Banho porte M
-  assert.equal(body.booking.pet_name, "Rex");
+  assert.equal(body.booking.pet_name, undefined, "a resposta pública não traz o pet gravado");
   assert.equal(body.booking.start_time, "08:00");
   assert.equal(body.booking.end_time, "08:45");
   assert.equal(body.sinal_valor, 0);
   assert.equal(body.pix_payload, "");
-  assert.equal(body.credito_origem, "avulso");
+  assert.equal(body.credito_origem, undefined);
   const p = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ pet_porte: "P", pet_nome: "Bolinha", telefone: "(81) 98888-7777", hora: "09:00" }) });
   assert.equal(p.body.total, 45);
   const g = await req("/api/public/agendamentos", { method: "POST", body: BOOKING({ pet_porte: "G", pet_nome: "Thor", telefone: "(81) 97777-6666", hora: "10:00" }) });
   assert.equal(g.body.total, 80);
-  const meus = await req("/api/public/meus-agendamentos?telefone=(81) 99999-8888");
+  const soTelefone = await req("/api/public/meus-agendamentos?telefone=(81) 99999-8888");
+  assert.equal(soTelefone.res.status, 400, "só o telefone não lista agendamentos");
+  const meus = await req("/api/public/meus-agendamentos?codigo=AGD-1&telefone=(81) 99999-8888");
   assert.equal(meus.body.agendamentos.length, 1);
   assert.equal(meus.body.agendamentos[0].identifier, "AGD-1");
 });

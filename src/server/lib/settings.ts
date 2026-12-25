@@ -129,8 +129,9 @@ export async function getSettings(tenant: string): Promise<Settings> {
     sinal_valor: number; assinatura_nome: string; assinatura_preco: number;
     assinatura_banhos_mes: number; assinatura_ativo: number;
     pix_chave: string; pix_nome: string; pix_cidade: string;
-  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, assinatura_nome, assinatura_preco, assinatura_banhos_mes, assinatura_ativo, pix_chave, pix_nome, pix_cidade FROM configuracoes WHERE tenant_id = ?", [tenant])
-    .catch(() => null);
+  }>("SELECT nome, whatsapp, endereco, antecedencia_minima_min, intervalo_min, horarios, lembrete_janelas, retorno_dias, sinal_tipo, sinal_valor, assinatura_nome, assinatura_preco, assinatura_banhos_mes, assinatura_ativo, pix_chave, pix_nome, pix_cidade FROM configuracoes WHERE tenant_id = ?", [tenant]);
+  // Sem `.catch`: se a migração 005 não entrou (colunas pix_*), o erro
+  // aparece em vez de toda loja voltar em silêncio às configurações padrão.
   const base = defaultSettings();
   const fallbackNome = await tenantDisplayName(tenant);
   if (!row) {

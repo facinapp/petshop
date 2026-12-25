@@ -74,7 +74,7 @@ export function Agendar() {
   const [erro, setErro] = useState("");
   const [carregando, setCarregando] = useState(false);
   const [sucesso, setSucesso] = useState<null | {
-    identifier: string; credito_origem: string;
+    identifier: string;
     total: number; sinal_valor: number; pix_payload: string; booking: Agendamento | null;
   }>(null);
   const [cancelando, setCancelando] = useState(false);
@@ -132,7 +132,7 @@ export function Agendar() {
       const iso = parseDateBR(data);
       if (!iso) throw new Error("Data inválida.");
       const d = await api<{
-        identifier: string; credito_origem: string;
+        identifier: string;
         total: number; sinal_valor: number; pix_payload: string; booking: Agendamento | null;
       } & MarcaPublica>("POST", `/api/public/agendamentos${qs}`, {
         nome, telefone, email: email || undefined,
@@ -154,13 +154,14 @@ export function Agendar() {
   const profissional = profissionais.find((p) => p.id === profissionalId);
   const precoEstimado = servico ? precoServico(servico, petPorte || "M") : 0;
 
-  async function verMeus() {
+  // A consulta pede o código E o telefone: só o telefone não lista nada.
+  async function verMeus(codigo: string) {
     setErro("");
     setCarregando(true);
     try {
       const d = await api<{ agendamentos: Agendamento[] }>(
         "GET",
-        `/api/public/meus-agendamentos?telefone=${encodeURIComponent(telefone)}${tenantParam ? `&tenant=${encodeURIComponent(tenantParam)}` : ""}`,
+        `/api/public/meus-agendamentos?codigo=${encodeURIComponent(codigo)}&telefone=${encodeURIComponent(telefone)}${tenantParam ? `&tenant=${encodeURIComponent(tenantParam)}` : ""}`,
       );
       setMeus(d.agendamentos);
     } catch (e) {
@@ -226,13 +227,12 @@ export function Agendar() {
           <p class="font-mono" style={{ margin: "4px 0 0", fontSize: 24, fontWeight: 700 }}>{sucesso.identifier}</p>
           {sucesso.booking && (
             <p style={{ margin: "12px 0 0", color: "#4A4640" }}>
-              {sucesso.booking.servico_name} para {sucesso.booking.pet_name} com {sucesso.booking.profissional_name}, {formatISODateBR(sucesso.booking.scheduled_date)} às {sucesso.booking.start_time}
+              {sucesso.booking.servico_name} para {petNome} com {sucesso.booking.profissional_name}, {formatISODateBR(sucesso.booking.scheduled_date)} às {sucesso.booking.start_time}
             </p>
           )}
           <p style={{ margin: "8px 0 0", color: "#4A4640" }}>
-            {sucesso.credito_origem === "pacote" && "Pago com o seu pacote de banhos."}
-            {sucesso.credito_origem === "assinatura" && "Pago com a sua assinatura mensal."}
-            {sucesso.credito_origem === "avulso" && `Total: ${formatBRL(sucesso.total)}. Pague no pet shop.`}
+            {`Total: ${formatBRL(sucesso.total)}. Pague no pet shop.`}
+            {" Tem pacote ou assinatura? O pet shop desconta no atendimento."}
           </p>
           {!cancelado && sucesso.booking && sucesso.booking.status !== "cancelado" && (
             <button
@@ -263,15 +263,15 @@ export function Agendar() {
             </button>
           </div>
         )}
-        <button class="btn-secondary" style={{ marginTop: 16 }} onClick={verMeus} disabled={carregando}>
-          {carregando ? "Buscando..." : "Ver meus agendamentos"}
+        <button class="btn-secondary" style={{ marginTop: 16 }} onClick={() => verMeus(sucesso.identifier)} disabled={carregando}>
+          {carregando ? "Buscando..." : "Ver meu agendamento"}
         </button>
         {meus && (
           <div style={{ marginTop: 16 }}>
             <h2 style={{ fontSize: 18, margin: "0 0 12px" }}>Seus horários</h2>
-            {meus.length === 0 && <p style={{ color: "#57534C" }}>Nenhum agendamento neste telefone.</p>}
+            {meus.length === 0 && <p style={{ color: "#57534C" }}>Nenhum agendamento com este código e telefone.</p>}
             {meus.map((a) => (
-              <div key={a.id} class="card" style={{ marginBottom: 12 }}>
+              <div key={a.identifier} class="card" style={{ marginBottom: 12 }}>
                 <p style={{ margin: 0, fontWeight: 600 }}>{a.identifier}</p>
                 <p style={{ margin: "6px 0 0", color: "#4A4640", fontSize: 14 }}>
                   {a.servico_name} com {a.profissional_name}, {formatISODateBR(a.scheduled_date)} às {a.start_time}

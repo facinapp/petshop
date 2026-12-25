@@ -26,6 +26,13 @@ function setup() {
   return { req };
 }
 
+/** tutor_id pelo painel: a resposta pública não traz dado do tutor. */
+async function tutorDoAgendamento(req: Awaited<ReturnType<typeof setup>>["req"], bookingId: number): Promise<number> {
+  const detalhe = await req(`/api/owner/agendamentos/${bookingId}`);
+  assert.equal(detalhe.res.status, 200, JSON.stringify(detalhe.body));
+  return detalhe.body.tutor_id as number;
+}
+
 async function loginAs(req: Awaited<ReturnType<typeof setup>>["req"], email: string, senha: string, nomePetshop: string) {
   const cad = await req("/api/auth/cadastro", {
     method: "POST",
@@ -85,7 +92,7 @@ test("fase3: trocar o slug move o tenant sem perder os dados", async () => {
   }, { ...auth(token), "x-facin-tenant": tenant });
   assert.equal(slug.res.status, 200);
   assert.equal(slug.body.tenant, "flor-pets");
-  const meus = await req("/api/public/meus-agendamentos?telefone=(81) 99999-1111&tenant=flor-pets");
+  const meus = await req("/api/public/meus-agendamentos?codigo=AGD-1&telefone=(81) 99999-1111&tenant=flor-pets");
   assert.equal(meus.body.agendamentos.length, 1);
   assert.equal(meus.body.agendamentos[0].identifier, "AGD-1");
   const stale = await req("/api/auth/slug", {
@@ -106,7 +113,7 @@ test("fase3: trocar o slug move o tenant sem perder os dados", async () => {
   assert.equal(bad.res.status, 400);
 });
 
-test("fase3: pacote dá crédito — agendamento com pacote custa R$ 0 e gasta 1 crédito", async () => {
+test("fase3: pacote dá crédito — o dono aplica o pacote no agendamento online: R$ 0 e gasta 1 crédito", async () => {
   const { req } = setup();
   const date = nextWorkday();
   const booked = await req("/api/public/agendamentos", {
@@ -117,7 +124,7 @@ test("fase3: pacote dá crédito — agendamento com pacote custa R$ 0 e gasta 1
     }),
   });
   assert.equal(booked.res.status, 201);
-  const tutorId = booked.body.booking.tutor_id as number;
+  const tutorId = await tutorDoAgendamento(req, booked.body.booking.id);
   const compra = await req(`/api/owner/tutores/${tutorId}/pacote`, {
     method: "POST",
     body: JSON.stringify({ pacote_id: 1, forma_pagamento: "pix" }),
@@ -131,10 +138,19 @@ test("fase3: pacote dá crédito — agendamento com pacote custa R$ 0 e gasta 1
     }),
   });
   assert.equal(comPacote.res.status, 201);
-  assert.equal(comPacote.body.credito_origem, "pacote");
-  assert.equal(comPacote.body.total, 0);
+  // A agenda pública não gasta o pacote sozinha (quem agenda só prova que
+  // sabe o telefone): sai avulso, e o dono aplica o crédito no painel.
+  assert.equal(comPacote.body.credito_origem, undefined);
+  assert.equal(comPacote.body.total, 60);
+  assert.equal((await req(`/api/owner/tutores/${tutorId}/pacotes`)).body.pacotes[0].creditos_restantes, 4);
+  const usar = await req(`/api/owner/agendamentos/${comPacote.body.booking.id}/usar-credito`, { method: "POST" });
+  assert.equal(usar.res.status, 200, JSON.stringify(usar.body));
+  assert.equal(usar.body.credito_origem, "pacote");
+  assert.equal(usar.body.booking.total, 0);
   const pacotes = await req(`/api/owner/tutores/${tutorId}/pacotes`);
   assert.equal(pacotes.body.pacotes[0].creditos_restantes, 3);
+  const deNovo = await req(`/api/owner/agendamentos/${comPacote.body.booking.id}/usar-credito`, { method: "POST" });
+  assert.equal(deNovo.res.status, 400, "o mesmo agendamento não gasta dois créditos");
   const cancel = await req(`/api/owner/agendamentos/${comPacote.body.booking.id}/status`, {
     method: "PATCH", body: JSON.stringify({ status: "cancelado" }),
   });
@@ -153,7 +169,7 @@ test("fase3: assinatura ativa cobre o banho; pagamento mensal é registrado", as
       servico_id: 1, profissional_id: 1, data: date, hora: "08:00", termo_aceito: true,
     }),
   });
-  const tutorId = booked.body.booking.tutor_id as number;
+  const tutorId = await tutorDoAgendamento(req, booked.body.booking.id);
   const ass = await req(`/api/owner/tutores/${tutorId}/assinatura`, {
     method: "POST",
     body: JSON.stringify({ banhos_mes: 8, preco_mensal: 260 }),
@@ -167,8 +183,11 @@ test("fase3: assinatura ativa cobre o banho; pagamento mensal é registrado", as
     }),
   });
   assert.equal(comAssinatura.res.status, 201);
-  assert.equal(comAssinatura.body.credito_origem, "assinatura");
-  assert.equal(comAssinatura.body.total, 0);
+  assert.equal(comAssinatura.body.total, 60, "a agenda pública não usa a assinatura sozinha");
+  const usar = await req(`/api/owner/agendamentos/${comAssinatura.body.booking.id}/usar-credito`, { method: "POST" });
+  assert.equal(usar.res.status, 200, JSON.stringify(usar.body));
+  assert.equal(usar.body.credito_origem, "assinatura");
+  assert.equal(usar.body.booking.total, 0);
   const pag = await req(`/api/owner/tutores/${tutorId}/assinatura-pagamento`, {
     method: "POST",
     body: JSON.stringify({ mes: date.slice(0, 7), valor: 260, forma_pagamento: "pix" }),
@@ -197,7 +216,7 @@ test("fase3: sinal fixo sem Pix configurado fica isento; com sinal, a fila é ge
   });
   assert.equal(booked.res.status, 201);
   assert.equal(booked.body.sinal_valor, 10);
-  assert.equal(booked.body.booking.sinal_status, "isento");
+  assert.equal((await req(`/api/owner/agendamentos/${booked.body.booking.id}`)).body.sinal_status, "isento");
   assert.equal(booked.body.pix_payload, "");
   const fila = await req("/api/lembretes");
   assert.equal(fila.body.fila.length, 3);
@@ -227,8 +246,8 @@ test("fase3: opt-out de WhatsApp não gera fila; retorno lista quem sumiu", asyn
       servico_id: 1, profissional_id: 1, data: nextWorkday(), hora: "08:00", termo_aceito: true,
     }),
   });
-  const tutorId = booked.body.booking.tutor_id as number;
   const bookingId = booked.body.booking.id as number;
+  const tutorId = await tutorDoAgendamento(req, bookingId);
   await req(`/api/owner/tutores/${tutorId}/opt-out`, {
     method: "POST", body: JSON.stringify({ nao_receber_whatsapp: true }),
   });
@@ -256,6 +275,6 @@ test("fase3: vitrine /p/<slug> é pública e isolada por tenant", async () => {
   const servicos = await req(`/api/public/servicos?tenant=${tenant}`);
   assert.equal(servicos.body.servicos.length, 5);
   const authCfg = await req("/api/public/auth-config");
-  assert.equal(authCfg.body.google, true);
+  assert.equal(authCfg.body.google, false, "sem GOOGLE_CLIENT_ID o botão do Google não aparece");
   assert.equal(authCfg.body.pin, true);
 });
