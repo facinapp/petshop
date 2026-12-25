@@ -48,11 +48,19 @@ export interface CreateBookingInput {
   observacoes?: string;
   termoAceito: boolean;
   origem?: string;
+  /**
+   * Chamado depois de toda a validação e antes da primeira gravação. Devolve
+   * uma mensagem para recusar (limite de tentativas da agenda pública, que
+   * assim não conta erro de formulário nem "sem vaga").
+   */
+  antesDeGravar?: () => Promise<string | null>;
 }
 
 export interface CreateBookingResult {
   ok: boolean;
   error?: string;
+  /** Recusado por `antesDeGravar` (limite de tentativas): a rota responde 429. */
+  bloqueado?: boolean;
   bookingId?: number;
   identifier?: string;
   tutorId?: number;
@@ -188,7 +196,13 @@ export async function createBooking(
     return { ok: false, error: "Sem vaga neste horário." };
   }
 
+  if (input.antesDeGravar) {
+    const recusa = await input.antesDeGravar();
+    if (recusa) return { ok: false, error: recusa, bloqueado: true };
+  }
+
   const publico = (input.origem ?? "agendamento_publico") === "agendamento_publico";
+  let tutorJaExistia = true;
   let tutor = await get<{ id: number; name: string; assinante: number }>(
     "SELECT id, name, assinante FROM tutores WHERE tenant_id = ? AND phone = ?",
     [tenant, telefone],
@@ -199,6 +213,7 @@ export async function createBooking(
       [tenant, nome, (input.email ?? "").trim(), telefone],
     );
     tutor = { id: Number(res.lastInsertRowid), name: nome, assinante: 0 };
+    tutorJaExistia = false;
   } else if (!publico && tutor.name !== nome) {
     await run("UPDATE tutores SET name = ? WHERE id = ? AND tenant_id = ?", [nome, tutor.id, tenant]);
   }
@@ -246,6 +261,13 @@ export async function createBooking(
         ],
       );
     } else {
+      // Agenda pública com o telefone de um tutor que já existe: o pet novo
+      // entra na ficha dele sem as observações (quem agenda pode não ser o
+      // tutor); elas ficam só neste agendamento, para o dono conferir.
+      if (publico && tutorJaExistia && (input.petObservacoes ?? "").trim()) {
+        const obsPet = `Observações do pet informadas na agenda online: ${(input.petObservacoes ?? "").trim()}`;
+        input = { ...input, petObservacoes: "", observacoes: [(input.observacoes ?? "").trim(), obsPet].filter(Boolean).join("\n") };
+      }
       const res = await run(
         "INSERT INTO pets (tenant_id, tutor_id, name, especie, raca, porte, peso, observacoes) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         [
@@ -270,6 +292,15 @@ export async function createBooking(
   let pacoteUsado: { id: number; creditos_restantes: number } | null = null;
   pacoteUsado = publico ? null : await pacoteComCredito(tenant, tutor.id, hojeISO);
   if (pacoteUsado) {
+    // Desconta antes de gravar, numa instrução só: dois agendamentos ao mesmo
+    // tempo não gastam o mesmo último crédito.
+    const desconto = await run(
+      "UPDATE pacotes_tutores SET creditos_restantes = creditos_restantes - 1 WHERE id = ? AND tenant_id = ? AND creditos_restantes > 0",
+      [pacoteUsado.id, tenant],
+    );
+    if (!desconto.changes) pacoteUsado = null;
+  }
+  if (pacoteUsado) {
     creditoOrigem = "pacote";
     total = 0;
   } else if (!publico) {
@@ -291,20 +322,27 @@ export async function createBooking(
   const sinalStatus = sinalValor <= 0 ? "isento" : pixPayload ? "pendente" : "isento";
 
   const identifier = await nextBookingIdentifier();
-  const res = await run(
-    `INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, origem, observacoes, termo_aceito, total, credito_origem, sinal_valor, sinal_status, sinal_pix)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?, 1, ?, ?, ?, ?, ?)`,
-    [tenant, identifier, tutor.id, petId, servico.id, profissional.id, input.data, input.hora, fimHora,
-     input.origem ?? "agendamento_publico", (input.observacoes ?? "").trim(), total, creditoOrigem,
-     sinalValor, sinalStatus, sinalPix],
-  );
-  const bookingId = Number(res.lastInsertRowid);
-  if (pacoteUsado) {
-    await run(
-      "UPDATE pacotes_tutores SET creditos_restantes = creditos_restantes - 1 WHERE id = ? AND tenant_id = ? AND creditos_restantes > 0",
-      [pacoteUsado.id, tenant],
+  let res;
+  try {
+    res = await run(
+      `INSERT INTO agendamentos (tenant_id, identifier, tutor_id, pet_id, servico_id, profissional_id, scheduled_date, start_time, end_time, status, origem, observacoes, termo_aceito, total, credito_origem, sinal_valor, sinal_status, sinal_pix)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'agendado', ?, ?, 1, ?, ?, ?, ?, ?)`,
+      [tenant, identifier, tutor.id, petId, servico.id, profissional.id, input.data, input.hora, fimHora,
+       input.origem ?? "agendamento_publico", (input.observacoes ?? "").trim(), total, creditoOrigem,
+       sinalValor, sinalStatus, sinalPix],
     );
+  } catch {
+    // Índice único do horário (idx_agendamentos_horario): outro pedido
+    // ocupou o slot entre a conferência e a gravação. Devolve o crédito.
+    if (pacoteUsado) {
+      await run(
+        "UPDATE pacotes_tutores SET creditos_restantes = creditos_restantes + 1 WHERE id = ? AND tenant_id = ?",
+        [pacoteUsado.id, tenant],
+      );
+    }
+    return { ok: false, error: "Sem vaga neste horário." };
   }
+  const bookingId = Number(res.lastInsertRowid);
   return {
     ok: true,
     bookingId,
@@ -339,6 +377,11 @@ export async function aplicarCredito(
     return { ok: false, error: "O sinal deste agendamento já foi pago. Acerte a diferença no caixa." };
   }
   const zerar = "total = 0, sinal_valor = 0, sinal_status = 'isento', sinal_pix = '', updated_at = datetime('now')";
+  // Cada gravação confere de novo o estado (toque duplo ou dois pedidos ao
+  // mesmo tempo): só um pedido passa o agendamento de avulso para crédito,
+  // e o crédito descontado por quem perdeu volta para o pacote.
+  const aindaAvulso = "credito_origem = 'avulso' AND status IN ('agendado', 'confirmado') AND sinal_status <> 'confirmado'";
+  const ocupado = { ok: false, error: "Este agendamento já usa pacote ou assinatura." };
   const pacote = await pacoteComCredito(tenant, booking.tutor_id, now.toISOString().slice(0, 10));
   if (pacote) {
     const res = await run(
@@ -346,19 +389,25 @@ export async function aplicarCredito(
       [pacote.id, tenant],
     );
     if (res.changes) {
-      await run(
-        `UPDATE agendamentos SET credito_origem = 'pacote', ${zerar} WHERE id = ? AND tenant_id = ?`,
+      const marcado = await run(
+        `UPDATE agendamentos SET credito_origem = 'pacote', ${zerar} WHERE id = ? AND tenant_id = ? AND ${aindaAvulso}`,
         [booking.id, tenant],
       );
-      return { ok: true, creditoOrigem: "pacote" };
+      if (marcado.changes) return { ok: true, creditoOrigem: "pacote" };
+      await run(
+        "UPDATE pacotes_tutores SET creditos_restantes = creditos_restantes + 1 WHERE id = ? AND tenant_id = ?",
+        [pacote.id, tenant],
+      );
+      return ocupado;
     }
   }
   const assinatura = await assinaturaComBanhos(tenant, booking.tutor_id, mesDe(booking.scheduled_date));
   if (assinatura) {
-    await run(
-      `UPDATE agendamentos SET credito_origem = 'assinatura', ${zerar} WHERE id = ? AND tenant_id = ?`,
+    const marcado = await run(
+      `UPDATE agendamentos SET credito_origem = 'assinatura', ${zerar} WHERE id = ? AND tenant_id = ? AND ${aindaAvulso}`,
       [booking.id, tenant],
     );
+    if (!marcado.changes) return ocupado;
     return { ok: true, creditoOrigem: "assinatura" };
   }
   return { ok: false, error: "Este tutor não tem pacote nem assinatura com banho disponível." };
@@ -371,10 +420,13 @@ export async function cancelBooking(tenant: string, bookingId: number): Promise<
     [bookingId, tenant],
   );
   if (!booking || booking.status === "concluido" || booking.status === "cancelado") return false;
-  await run(
-    "UPDATE agendamentos SET status = 'cancelado', updated_at = datetime('now') WHERE id = ? AND tenant_id = ?",
+  // Só quem de fato tirou o agendamento de aberto devolve o crédito: dois
+  // cancelamentos ao mesmo tempo não devolvem duas vezes.
+  const cancelado = await run(
+    "UPDATE agendamentos SET status = 'cancelado', updated_at = datetime('now') WHERE id = ? AND tenant_id = ? AND status IN ('agendado', 'confirmado')",
     [bookingId, tenant],
   );
+  if (!cancelado.changes) return false;
   if (booking.credito_origem === "pacote") {
     const pacote = await get<{ id: number }>(
       `SELECT id FROM pacotes_tutores WHERE tenant_id = ? AND tutor_id = ?

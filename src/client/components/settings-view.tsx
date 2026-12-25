@@ -1,6 +1,6 @@
-/** Tela Ajustes — horários, antecedência, lembretes, sinal e Pix, assinatura. */
+/** Tela Ajustes — horários, antecedência, lembretes, sinal e Pix, assinatura, PIN do painel. */
 import { useEffect, useState } from "preact/hooks";
-import { api } from "../api";
+import { api, getTenant, setToken } from "../api";
 import { ErrBanner, ErrorState, LoadingSkeleton, OkBanner, ScreenHeader } from "./ui/states";
 
 interface DiaHorario {
@@ -28,6 +28,80 @@ interface Settings {
   pix_nome: string;
   pix_cidade: string;
   dias_semana: string[];
+}
+
+/**
+ * Criar ou trocar o PIN do painel: o PIN novo (6 a 8 dígitos) e o PIN atual
+ * ou a senha da conta. Só o login não basta. Ao trocar, as outras sessões
+ * saem e esta recebe um token novo.
+ */
+function PinDoPainel() {
+  const [pin, setPin] = useState("");
+  const [pinAtual, setPinAtual] = useState("");
+  const [senha, setSenha] = useState("");
+  const [erro, setErro] = useState("");
+  const [ok, setOk] = useState("");
+  const [salvando, setSalvando] = useState(false);
+  const soDigitos = (v: string) => v.replace(/\D/g, "").slice(0, 8);
+
+  async function salvarPin() {
+    setErro("");
+    setOk("");
+    if (!/^\d{6,8}$/.test(pin)) {
+      setErro("O PIN novo precisa ter de 6 a 8 dígitos.");
+      return;
+    }
+    setSalvando(true);
+    try {
+      const d = await api<{ token: string; tenant: string }>("PUT", "/api/owner/pin", {
+        pin, pin_atual: pinAtual || undefined, senha: senha || undefined,
+      });
+      setToken(d.token, d.tenant || getTenant() || undefined);
+      setPin("");
+      setPinAtual("");
+      setSenha("");
+      setOk("PIN salvo. As outras sessões do painel foram encerradas.");
+    } catch (e) {
+      setErro((e as Error).message);
+    } finally {
+      setSalvando(false);
+    }
+  }
+
+  return (
+    <div>
+      <h3 style={{ fontSize: 18, margin: "24px 0 12px" }}>PIN do painel</h3>
+      <p style={{ color: "var(--color-text-muted)", margin: "0 0 12px", fontSize: 14 }}>
+        Para criar ou trocar o PIN, confirme com o PIN atual ou com a senha da conta.
+      </p>
+      <ErrBanner mensagem={erro} />
+      <OkBanner mensagem={ok} />
+      <label class="label" htmlFor="cfg-pin-novo">PIN novo (6 a 8 dígitos)</label>
+      <input
+        id="cfg-pin-novo" class="field" type="password" inputMode="numeric" autoComplete="new-password" maxLength={8}
+        value={pin} onInput={(e) => setPin(soDigitos((e.target as HTMLInputElement).value))}
+      />
+      <div style={{ display: "flex", gap: 12, marginTop: 12 }}>
+        <div style={{ flex: 1 }}>
+          <label class="label" htmlFor="cfg-pin-atual">PIN atual</label>
+          <input
+            id="cfg-pin-atual" class="field" type="password" inputMode="numeric" autoComplete="current-password" maxLength={8}
+            value={pinAtual} onInput={(e) => setPinAtual(soDigitos((e.target as HTMLInputElement).value))}
+          />
+        </div>
+        <div style={{ flex: 1 }}>
+          <label class="label" htmlFor="cfg-pin-senha">ou a senha da conta</label>
+          <input
+            id="cfg-pin-senha" class="field" type="password" autoComplete="current-password"
+            value={senha} onInput={(e) => setSenha((e.target as HTMLInputElement).value)}
+          />
+        </div>
+      </div>
+      <button class="btn-secondary" style={{ marginTop: 12 }} disabled={salvando} onClick={salvarPin}>
+        {salvando ? "Salvando..." : "Salvar PIN"}
+      </button>
+    </div>
+  );
 }
 
 const DIAS = ["Domingo", "Segunda", "Terça", "Quarta", "Quinta", "Sexta", "Sábado"];
@@ -266,6 +340,8 @@ export function SettingsView() {
       <button class="btn-primary" style={{ marginTop: 24 }} disabled={carregando} onClick={salvar}>
         {carregando ? "Salvando..." : "Salvar configurações"}
       </button>
+
+      <PinDoPainel />
     </div>
   );
 }

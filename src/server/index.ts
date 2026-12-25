@@ -45,6 +45,7 @@ const ABERTO = [
   "/api/owner/status",
   // Protegida pelo segredo do suporte (routes/suporte.ts), não pelo login do dono.
   "/api/suporte/plano",
+  "/api/suporte/acesso",
 ];
 
 export function createApp(): Hono<Env> {

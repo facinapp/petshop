@@ -64,11 +64,11 @@ test("API: seed do piloto carrega serviços, profissionais, produtos e pacotes",
   assert.equal(pets.body.pets.length, 4);
 });
 
-test("API: agendamento público cria AGD-N com pet, termo e preço por porte", async () => {
+test("API: agendamento público cria AGD-N-XXXXXX com pet, termo e preço por porte", async () => {
   const { req } = setup();
   const { res, body } = await req("/api/public/agendamentos", { method: "POST", body: BOOKING() });
   assert.equal(res.status, 201);
-  assert.equal(body.identifier, "AGD-1");
+  assert.match(body.identifier, /^AGD-1-[A-HJ-NP-Z2-9]{6}$/);
   assert.equal(body.booking.status, "agendado");
   assert.equal(body.total, 60); // Banho porte M
   assert.equal(body.booking.pet_name, undefined, "a resposta pública não traz o pet gravado");
@@ -83,9 +83,9 @@ test("API: agendamento público cria AGD-N com pet, termo e preço por porte", a
   assert.equal(g.body.total, 80);
   const soTelefone = await req("/api/public/meus-agendamentos?telefone=(81) 99999-8888");
   assert.equal(soTelefone.res.status, 400, "só o telefone não lista agendamentos");
-  const meus = await req("/api/public/meus-agendamentos?codigo=AGD-1&telefone=(81) 99999-8888");
+  const meus = await req(`/api/public/meus-agendamentos?codigo=${body.identifier}&telefone=(81) 99999-8888`);
   assert.equal(meus.body.agendamentos.length, 1);
-  assert.equal(meus.body.agendamentos[0].identifier, "AGD-1");
+  assert.equal(meus.body.agendamentos[0].identifier, body.identifier);
 });
 
 test("API: agendamento rejeita telefone sem DDD, termo não aceito, pet sem porte e domingo fechado", async () => {
@@ -136,7 +136,7 @@ test("API: horário ocupado — 2ª reserva no mesmo profissional é recusada", 
   });
   assert.equal(second.res.status, 409);
   assert.match(String(second.body.error), /Sem vaga/i);
-  const cancel = await req("/api/public/agendamentos/AGD-1/cancelar", {
+  const cancel = await req(`/api/public/agendamentos/${first.body.identifier}/cancelar`, {
     method: "POST", body: JSON.stringify({ telefone: "(81) 99999-0001" }),
   });
   assert.equal(cancel.res.status, 200);

@@ -15,7 +15,7 @@
  * tenant no claim.
  */
 import { get, run } from "../db.ts";
-import { signOwnerToken, verifyOwnerToken, hashPin, verifyPin, hashLegado, isValidPin, generateJwtSecret } from "../core/cripto.ts";
+import { signOwnerToken, verifyOwnerToken, hashPin, verifyPin, hashLegado, isValidPin, isValidPinNovo, generateJwtSecret } from "../core/cripto.ts";
 import { DEFAULT_TENANT } from "./tenancy.ts";
 
 /**
@@ -41,7 +41,9 @@ export interface OwnerClaims {
   iss?: string;
 }
 
-export { isValidPin };
+export { isValidPin, isValidPinNovo };
+
+const ERRO_PIN_NOVO = "PIN inválido. Use de 6 a 8 dígitos.";
 
 interface OwnerAuthRow {
   pin_hash: string;
@@ -100,56 +102,108 @@ function explicitRequestTenant(c: {
 }
 
 /**
- * Primeiro PIN do tenant piloto (`default`), só numa instalação nova, quando
- * ainda não existe nenhuma linha em `owner_auth`. Pet shops de verdade
- * nascem no cadastro já com a linha criada, então nunca passam por aqui, e
- * ninguém "reserva" ou toma um pet shop criando um PIN para ele.
+ * Segredo do suporte (`FACIN_SUPORTE_TOKEN`) no header `x-facin-suporte`,
+ * comparado em tempo constante. Sem o segredo no Worker, nunca confere.
  */
-export async function podeCriarPrimeiroPin(tenant: string): Promise<boolean> {
-  if (tenant !== DEFAULT_TENANT) return false;
-  const any = await get<{ count: number }>("SELECT COUNT(*) as count FROM owner_auth").catch(() => null);
-  return (any?.count ?? 0) === 0;
+export function suporteConfere(c: { env?: Record<string, unknown>; req?: { header?: (name: string) => string | undefined } }): boolean {
+  const segredo = String(c.env?.FACIN_SUPORTE_TOKEN ?? "");
+  const enviado = c.req?.header?.("x-facin-suporte") ?? "";
+  if (!segredo || !enviado) return false;
+  const a = new TextEncoder().encode(enviado);
+  const b = new TextEncoder().encode(segredo);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  return diff === 0;
 }
 
 /**
- * Cria o PIN do dono do piloto. `status` 404 quando o tenant não pode criar
- * PIN por aqui, 409 quando já existe acesso, 400 quando o PIN é inválido.
- * Nunca sobrescreve uma linha existente de `owner_auth`.
+ * Primeiro PIN do tenant piloto (`default`): só com o segredo do suporte
+ * (`suporteConfere`) e só enquanto o piloto não tem PIN. Antes, numa
+ * instalação sem nenhuma linha em `owner_auth`, o primeiro visitante criava
+ * o PIN do piloto. Pet shops de verdade nascem no cadastro já com a linha
+ * criada e criam o PIN logados (`trocarPinDoDono`).
+ * `status` 404 quando o pedido não pode criar PIN por aqui, 409 quando o
+ * piloto já tem PIN, 400 quando o PIN é inválido.
  */
 export async function setupOwnerPin(
-  _c: unknown,
+  c: Parameters<typeof suporteConfere>[0],
   tenant: string,
   pin: string,
 ): Promise<{ ok: boolean; status?: 400 | 404 | 409; error?: string }> {
-  if (await getOwnerAuth(tenant)) return { ok: false, status: 409, error: "O acesso deste pet shop já está criado — entre com o PIN ou com a conta." };
-  if (!(await podeCriarPrimeiroPin(tenant))) {
+  if (tenant !== DEFAULT_TENANT || !suporteConfere(c)) {
     return { ok: false, status: 404, error: "Pet shop não encontrado. Para criar o seu, faça o cadastro com e-mail e senha." };
   }
-  if (!isValidPin(pin)) return { ok: false, status: 400, error: "PIN inválido. Use de 4 a 8 dígitos." };
-  const res = await run(
-    "INSERT OR IGNORE INTO owner_auth (tenant_id, pin_hash, jwt_secret) VALUES (?, ?, ?)",
-    [tenant, await hashPin(pin), generateJwtSecret()],
-  );
-  if (!res.changes) return { ok: false, status: 409, error: "O acesso deste pet shop já está criado — entre com o PIN ou com a conta." };
+  if (await ownerHasPin(c, tenant)) return { ok: false, status: 409, error: "PIN já criado para este pet shop — entre com o PIN." };
+  if (!isValidPinNovo(pin)) return { ok: false, status: 400, error: ERRO_PIN_NOVO };
+  await definirAcessoPeloSuporte(tenant, pin);
   return { ok: true };
 }
 
 /**
- * PIN de um pet shop que entrou pela conta (e-mail/Google): só com o token
- * do dono, e só quando ainda não há PIN. Trocar um PIN existente fica com
- * o suporte.
+ * O suporte cria ou troca o PIN de um pet shop (o piloto, ou quem ficou sem
+ * entrar). Troca também o `jwt_secret`: todo token emitido antes para este
+ * pet shop deixa de valer.
  */
-export async function criarPinDaConta(
+export async function definirAcessoPeloSuporte(
   tenant: string,
   pin: string,
-): Promise<{ ok: boolean; status?: 400 | 409; error?: string }> {
-  if (!isValidPin(pin)) return { ok: false, status: 400, error: "PIN inválido. Use de 4 a 8 dígitos." };
-  const res = await run(
-    "UPDATE owner_auth SET pin_hash = ?, updated_at = datetime('now') WHERE tenant_id = ? AND pin_hash = ''",
-    [await hashPin(pin), tenant],
+): Promise<{ ok: boolean; status?: 400; error?: string }> {
+  if (!isValidPinNovo(pin)) return { ok: false, status: 400, error: ERRO_PIN_NOVO };
+  await run(
+    `INSERT INTO owner_auth (tenant_id, pin_hash, jwt_secret) VALUES (?, ?, ?)
+     ON CONFLICT(tenant_id) DO UPDATE SET pin_hash = excluded.pin_hash, jwt_secret = excluded.jwt_secret, updated_at = datetime('now')`,
+    [tenant, await hashPin(pin), generateJwtSecret()],
   );
-  if (!res.changes) return { ok: false, status: 409, error: "PIN já criado para este pet shop." };
   return { ok: true };
+}
+
+/**
+ * Cria ou troca o PIN do dono já logado. Só o token não basta (ele pode ter
+ * vazado, ou ter saído de um PIN plantado pelas falhas antigas):
+ *  - já existe PIN: pede o PIN atual ou a senha da conta;
+ *  - ainda não há PIN e a conta tem senha: pede a senha;
+ *  - conta só do Google, sem PIN: o token basta (não há o que conferir).
+ * O PIN novo tem de 6 a 8 dígitos. Troca também o `jwt_secret` (todo token
+ * anterior deixa de valer) e devolve um token novo para quem trocou.
+ */
+export async function trocarPinDoDono(
+  tenant: string,
+  pinNovo: string,
+  comprovante: { pinAtual?: string; senha?: string },
+): Promise<{ ok: boolean; status?: 400 | 401; error?: string; token?: string }> {
+  if (!isValidPinNovo(pinNovo)) return { ok: false, status: 400, error: ERRO_PIN_NOVO };
+  const row = await getOwnerAuth(tenant);
+  if (!row) return { ok: false, status: 401, error: "Login necessário." };
+  const conta = await get<{ senha_hash: string }>(
+    "SELECT senha_hash FROM tenant_contas WHERE tenant_id = ? AND senha_hash <> '' LIMIT 1", [tenant],
+  ).catch(() => null);
+  if (row.pin_hash || conta) {
+    const pinAtual = String(comprovante.pinAtual ?? "");
+    const senha = String(comprovante.senha ?? "");
+    let confere = false;
+    if (row.pin_hash && pinAtual && isValidPin(pinAtual)) confere = await verifyPin(pinAtual, row.pin_hash);
+    if (!confere && senha && conta) confere = await verifyPin(senha, conta.senha_hash);
+    if (!confere) {
+      return {
+        ok: false, status: 401,
+        error: row.pin_hash ? "Informe o PIN atual ou a senha da conta." : "Informe a senha da conta para criar o PIN.",
+      };
+    }
+  }
+  const segredo = generateJwtSecret();
+  const res = await run(
+    "UPDATE owner_auth SET pin_hash = ?, jwt_secret = ?, updated_at = datetime('now') WHERE tenant_id = ? AND pin_hash = ?",
+    [await hashPin(pinNovo), segredo, tenant, row.pin_hash],
+  );
+  // Outro pedido trocou no meio: este não vale.
+  if (!res.changes) return { ok: false, status: 401, error: "O PIN mudou enquanto você trocava — entre de novo." };
+  return { ok: true, token: await signOwnerToken(segredo, tenant, 24 * 60 * 60) };
+}
+
+/** O pet shop tem PIN para conferir? (Sem PIN, o login nem conta tentativa por loja.) */
+export async function temPinParaConferir(tenant: string): Promise<boolean> {
+  const row = await getOwnerAuth(tenant);
+  return !!row?.pin_hash;
 }
 
 /** Valida o PIN e devolve o token de sessão (24h). Hash antigo é refeito em PBKDF2. */

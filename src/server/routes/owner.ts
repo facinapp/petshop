@@ -9,11 +9,14 @@
 import { Hono } from "hono";
 import { get, query, run } from "../db.ts";
 import { tenantId } from "../lib/tenancy.ts";
-import { requireOwner, requireOwnerStrict, setupOwnerPin, loginOwnerPin, ownerHasPin, criarPinDaConta } from "../lib/auth.ts";
+import {
+  requireOwner, requireOwnerStrict, setupOwnerPin, loginOwnerPin, ownerHasPin, trocarPinDoDono, temPinParaConferir,
+} from "../lib/auth.ts";
 import {
   LIMITE_CONTA, LIMITE_IP, ipDoPedido, tentar, limparTentativas, mensagemBloqueio,
 } from "../core/limite.ts";
 import { getSettings, nomeDaLoja } from "../lib/settings.ts";
+import { guardaSuporte } from "./suporte.ts";
 import { createBooking, cancelBooking, aplicarCredito } from "../lib/create-booking.ts";
 import {
   getBooking, listBookingsForDate, listBookingsForPet, caixaDoDia, resumoDoDia,
@@ -38,32 +41,60 @@ async function guard(c: Parameters<typeof requireOwner>[0]) {
 
 /* ---------- PIN do dono ---------- */
 
-// Sem token, o setup só cria o primeiro PIN do piloto (`default`) numa
-// instalação nova. Um pet shop cadastrado só cria o PIN já logado na conta.
+// Sem token, o setup só cria o primeiro PIN do piloto (`default`), e só com
+// o segredo do suporte (header `x-facin-suporte`); sem ele, 404. Um pet shop
+// cadastrado cria o PIN logado na conta, com a senha (`/api/owner/pin`).
 ownerRoutes.post("/api/owner/setup", async (c) => {
-  const body = await c.req.json().catch(() => null) as { pin?: string } | null;
+  const body = await c.req.json().catch(() => null) as { pin?: string; pin_atual?: string; senha?: string } | null;
   const pin = String(body?.pin ?? "");
   const dono = await requireOwner(c as never);
-  if (dono) {
-    const result = await criarPinDaConta(dono.tenant, pin);
-    if (!result.ok) return c.json({ error: result.error }, result.status ?? 400);
-    return c.json({ ok: true });
-  }
+  if (dono) return trocarPin(c, dono.tenant, pin, body);
   const tenant = tenantId(c);
-  if (await ownerHasPin(c, tenant)) {
-    return c.json({ error: "PIN já criado para este pet shop — entre com o PIN." }, 409);
+  if (!c.req.header("x-facin-suporte")) {
+    return c.json({ error: "Pet shop não encontrado. Para criar o seu, faça o cadastro com e-mail e senha." }, 404);
   }
-  const result = await setupOwnerPin(c, tenant, pin);
-  if (!result.ok) {
-    if (result.status === 409) return c.json({ error: "Entre com a conta do pet shop para criar o PIN." }, 401);
-    return c.json({ error: result.error }, result.status ?? 400);
-  }
+  const negado = await guardaSuporte(c as never);
+  if (negado) return c.json({ error: negado.error }, negado.status === 401 ? 404 : negado.status);
+  const result = await setupOwnerPin(c as never, tenant, pin);
+  if (!result.ok) return c.json({ error: result.error }, result.status ?? 400);
   return c.json({ ok: true });
+});
+
+/**
+ * Cria ou troca o PIN do dono logado: pede o PIN atual ou a senha da conta
+ * (lib/auth.ts `trocarPinDoDono`), com limite de tentativas como o login.
+ * Devolve um token novo: os anteriores deixam de valer.
+ */
+async function trocarPin(
+  c: Parameters<typeof ipDoPedido>[0] & { json: (body: unknown, status?: number) => Response },
+  tenant: string,
+  pin: string,
+  body: { pin_atual?: string; senha?: string } | null,
+) {
+  const chaveConta = `pin:${tenant}`;
+  const espera = await tentar([[chaveConta, LIMITE_CONTA], [`ip:${ipDoPedido(c)}`, LIMITE_IP]]);
+  if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
+  const result = await trocarPinDoDono(tenant, pin, { pinAtual: body?.pin_atual, senha: body?.senha });
+  if (!result.ok) return c.json({ error: result.error }, result.status ?? 400);
+  await limparTentativas(chaveConta);
+  return c.json({ ok: true, token: result.token, tenant });
+}
+
+ownerRoutes.put("/api/owner/pin", async (c) => {
+  const dono = await requireOwner(c as never);
+  if (!dono) return c.json({ error: "Login necessário." }, 401);
+  const body = await c.req.json().catch(() => null) as { pin?: string; pin_atual?: string; senha?: string } | null;
+  return trocarPin(c as never, dono.tenant, String(body?.pin ?? ""), body);
 });
 
 ownerRoutes.post("/api/owner/login", async (c) => {
   const tenant = tenantId(c);
   const body = await c.req.json().catch(() => null) as { pin?: string } | null;
+  // Sem PIN para conferir (loja que não existe ou só com conta), não há o
+  // que adivinhar: responde sem gravar linha de tentativa.
+  if (!(await temPinParaConferir(tenant))) {
+    return c.json({ error: "Nenhum PIN criado para este pet shop." }, 401);
+  }
   // Conta a tentativa ANTES de conferir o PIN (numa instrução só): 30
   // pedidos em paralelo não passam de 5 conferências.
   const chaveConta = `pin:${tenant}`;

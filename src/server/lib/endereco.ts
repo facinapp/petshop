@@ -8,6 +8,9 @@
  * `tenants`; olhar só `tenants` deixava um cadastro novo ficar com o token
  * deles, ou a troca de endereço apagar o acesso e juntar os dados.
  *
+ * Também está em uso, para sempre, o endereço antigo de quem trocou
+ * (`slugs_antigos`).
+ *
  * A única linha que pode ficar "solta" sem ser de ninguém é a de
  * `tenant_plano` grátis (criada sob demanda pela leitura do plano). Ela
  * não conta como uso e é a única que a troca de endereço apaga.
@@ -31,6 +34,9 @@ export const TABELAS_DO_TENANT = [
 export async function slugEmUso(slug: string, aceitaPlanoSolto = false): Promise<boolean> {
   if (slug === DEFAULT_TENANT) return true;
   if (await get("SELECT 1 AS x FROM tenants WHERE tenant_id = ? LIMIT 1", [slug])) return true;
+  // Endereço antigo de um pet shop que trocou: reservado para sempre (os
+  // links e QR codes dele não podem abrir a loja de outra pessoa).
+  if (await get("SELECT 1 AS x FROM slugs_antigos WHERE slug = ? LIMIT 1", [slug])) return true;
   for (const tabela of TABELAS_DO_TENANT) {
     const sql = tabela === "tenant_plano" && aceitaPlanoSolto
       ? "SELECT 1 AS x FROM tenant_plano WHERE tenant_id = ? AND plano = 'pago' LIMIT 1"

@@ -28,6 +28,14 @@ CREATE TABLE IF NOT EXISTS tenants (
   slug_trocado_em TEXT NOT NULL DEFAULT '',
   created_at TEXT DEFAULT (datetime('now'))
 );
+-- Endereços antigos: depois de uma troca, o slug de antes fica reservado
+-- para sempre (cadastro e troca não pegam; as rotas públicas dele dão 404).
+-- Os links, QR codes e cartões antigos nunca abrem a loja de outra pessoa.
+CREATE TABLE IF NOT EXISTS slugs_antigos (
+  slug TEXT PRIMARY KEY,
+  tenant_id TEXT NOT NULL,
+  created_at TEXT DEFAULT (datetime('now'))
+);
 CREATE TABLE IF NOT EXISTS tenant_contas (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id TEXT NOT NULL,
@@ -235,6 +243,11 @@ CREATE INDEX IF NOT EXISTS idx_agendamentos_tenant ON agendamentos(tenant_id);
 CREATE INDEX IF NOT EXISTS idx_agendamentos_tenant_date ON agendamentos(tenant_id, scheduled_date);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_agendamentos_tenant_identifier ON agendamentos(tenant_id, identifier);
 CREATE INDEX IF NOT EXISTS idx_agendamentos_pet ON agendamentos(tenant_id, pet_id);
+-- Um pet por horário e profissional: dois pedidos ao mesmo tempo para o
+-- mesmo horário não passam os dois (o código confere antes, o índice segura
+-- a corrida). Cancelados não contam.
+CREATE UNIQUE INDEX IF NOT EXISTS idx_agendamentos_horario ON agendamentos(tenant_id, profissional_id, scheduled_date, start_time)
+  WHERE status IN ('agendado', 'confirmado', 'concluido');
 CREATE TABLE IF NOT EXISTS agendamento_produtos (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   tenant_id TEXT NOT NULL DEFAULT 'default',

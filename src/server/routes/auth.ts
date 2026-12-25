@@ -9,8 +9,9 @@
  *     linha owner_auth se ainda não existir (tenants antigos).
  *   - POST /api/auth/google: id_token do Google (GIS), conferido no Google
  *     (core/google.ts: assinatura, aud, iss, exp, e-mail verificado) ->
- *     conta só por google_sub; e-mail que já tem conta sem este Google dá
- *     409 (entrar com a senha). Cria o tenant quando é a primeira vez.
+ *     conta só por google_sub, e só se o e-mail verificado é o da conta
+ *     (id plantado pelo código antigo: 409); e-mail que já tem conta sem
+ *     este Google dá 409 (entrar com a senha). Cria o tenant quando é a primeira vez.
  *     Sem GOOGLE_CLIENT_ID, 503.
  *   - POST /api/auth/slug: troca o endereço do tenant uma vez só, antes do
  *     plano pago, movendo TODAS as tabelas do tenant.
@@ -24,7 +25,8 @@
  * Endereço em uso (lib/endereco.ts): um slug com linha em QUALQUER tabela
  * do tenant é de alguém. O cadastro escolhe outro, e a troca responde 409.
  * Nada do endereço de destino é apagado, fora a linha grátis solta de
- * `tenant_plano`.
+ * `tenant_plano`. Depois da troca, o endereço antigo fica reservado para
+ * sempre (`slugs_antigos`).
  *
  * O token é um JWT HMAC assinado sempre com o jwt_secret da linha
  * owner_auth do tenant. Não há caminho de segredo derivado do e-mail, nem
@@ -159,10 +161,16 @@ authRoutes.post("/api/auth/google", async (c) => {
   // Liga só pelo google_sub. Um e-mail que já tem conta e não está ligado a
   // este Google NÃO entra nem é ligado: quem cadastrou o e-mail antes (sem
   // provar que é dono dele) continuaria com a senha e com a loja.
-  const conta = await get<{ tenant_id: string }>(
-    "SELECT tenant_id FROM tenant_contas WHERE google_sub = ? AND google_sub <> '' LIMIT 1", [claims.sub],
+  const conta = await get<{ tenant_id: string; email: string }>(
+    "SELECT tenant_id, email FROM tenant_contas WHERE google_sub = ? AND google_sub <> '' LIMIT 1", [claims.sub],
   );
   if (conta) {
+    // O código antigo gravava o google_sub de um token sem conferir: alguém
+    // pode ter plantado o próprio id na conta de outra pessoa. Só entra se o
+    // e-mail verificado do Google é o da conta.
+    if (conta.email.trim().toLowerCase() !== claims.email.trim().toLowerCase()) {
+      return c.json({ error: "Esta conta Google não é a do pet shop. Entre com e-mail e senha ou fale com o suporte." }, 409);
+    }
     await ensureOwnerAuth(conta.tenant_id);
     const token = await issueToken(c, conta.tenant_id);
     return c.json({ ok: true, token, tenant: conta.tenant_id });
@@ -239,6 +247,12 @@ authRoutes.post("/api/auth/slug", async (c) => {
       {
         sql: `UPDATE OR IGNORE tentativas_login SET chave = ? WHERE chave = ? AND ${desta}`,
         params: [`pin:${slug}`, `pin:${tenant}`, slug, marca],
+      },
+      // O endereço antigo fica reservado para sempre: ninguém se cadastra
+      // nem troca para ele, e as rotas públicas dele dão 404.
+      {
+        sql: `INSERT INTO slugs_antigos (slug, tenant_id) SELECT ?, ? WHERE ${desta}`,
+        params: [tenant, slug, slug, marca],
       },
     ]);
   } catch {
