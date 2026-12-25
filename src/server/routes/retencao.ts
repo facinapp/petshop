@@ -5,7 +5,7 @@
 import { Hono } from "hono";
 import { tenantId } from "../lib/tenancy.ts";
 import { requireOwner } from "../lib/auth.ts";
-import { getSettings } from "../lib/settings.ts";
+import { getSettings, nomeDaLoja } from "../lib/settings.ts";
 import { listarRetorno, listarVacinasAlerta } from "../lib/retencao.ts";
 import { recursoLiberado } from "../lib/plano.ts";
 import { retornoMessage, vacinaMessage, waMeLink } from "../../shared/mensagens.ts";
@@ -24,7 +24,7 @@ retencaoRoutes.get("/api/retencao/retorno", async (c) => {
   if (!(await guard(c))) return c.json({ error: "Login necessário." }, 401);
   const tenant = tenantId(c);
   const settings = await getSettings(tenant);
-  const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || "Pet Shop Piloto";
+  const shopName = await nomeDaLoja(tenant, settings, c.env as Record<string, unknown> | undefined);
   const rows = await listarRetorno(tenant, settings.retorno_dias, todayISO());
   const lista = rows.map((r) => {
     const mensagem = retornoMessage({
@@ -46,7 +46,7 @@ retencaoRoutes.get("/api/retencao/vacinas", async (c) => {
     return c.json({ lista: [], bloqueado: true, recurso: "avisos_vacina" });
   }
   const settings = await getSettings(tenant);
-  const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || "Pet Shop Piloto";
+  const shopName = await nomeDaLoja(tenant, settings, c.env as Record<string, unknown> | undefined);
   const dias = Number(c.req.query("dias") ?? 30);
   const rows = await listarVacinasAlerta(tenant, todayISO(), Number.isFinite(dias) ? dias : 30);
   const lista = rows.map((r) => {

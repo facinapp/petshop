@@ -19,6 +19,8 @@ export interface Database {
   get<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | null>;
   run(sql: string, params?: unknown[]): Promise<DbRunResult>;
   exec(sql: string): Promise<void>;
+  /** Várias instruções numa transação só (tudo ou nada). */
+  batch?(stmts: Array<{ sql: string; params?: unknown[] }>): Promise<DbRunResult[]>;
 }
 
 let current: Database | null = null;
@@ -44,6 +46,17 @@ export async function run(sql: string, params: unknown[] = []): Promise<DbRunRes
   return db().run(sql, params);
 }
 
+/**
+ * Roda as instruções numa transação só: ou todas valem, ou nenhuma (D1
+ * `batch`). Usada onde uma falha no meio deixaria o tenant dividido, como
+ * a troca de endereço.
+ */
+export async function batch(stmts: Array<{ sql: string; params?: unknown[] }>): Promise<DbRunResult[]> {
+  const banco = db();
+  if (!banco.batch) throw new Error("banco sem transação (batch)");
+  return banco.batch(stmts);
+}
+
 /** Adaptador D1 (Cloudflare Workers). */
 export function d1Database(d1: D1Database): Database {
   return {
@@ -61,6 +74,10 @@ export function d1Database(d1: D1Database): Database {
     },
     async exec(sql: string): Promise<void> {
       await d1.exec(sql);
+    },
+    async batch(stmts: Array<{ sql: string; params?: unknown[] }>): Promise<DbRunResult[]> {
+      const res = await d1.batch(stmts.map((s) => d1.prepare(s.sql).bind(...(s.params ?? []))));
+      return res.map((r: { meta?: { last_row_id?: number; changes?: number } }) => ({ lastInsertRowid: r.meta?.last_row_id, changes: r.meta?.changes }));
     },
   };
 }

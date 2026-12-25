@@ -3,16 +3,21 @@
  * pacotes, assinaturas, produtos e caixa.
  *
  * O PIN (setup/login/status) é público por necessidade; o resto passa
- * pela guarda do index.ts e exige login (Access, conta, PIN ou modo
- * piloto). `requireOwnerStrict` vale para /api/owner/*: Access JWT OU
- * token do dono (conta/PIN); nunca só Access.
+ * pela guarda do index.ts e exige o token do dono do próprio tenant.
+ * O login por PIN tem limite de tentativas por tenant e por IP.
  */
 import { Hono } from "hono";
 import { get, query, run } from "../db.ts";
 import { tenantId } from "../lib/tenancy.ts";
-import { requireOwner, requireOwnerStrict, setupOwnerPin, loginOwnerPin, ownerHasPin, accessConfigured } from "../lib/auth.ts";
-import { getSettings } from "../lib/settings.ts";
-import { createBooking, cancelBooking } from "../lib/create-booking.ts";
+import {
+  requireOwner, requireOwnerStrict, setupOwnerPin, loginOwnerPin, ownerHasPin, trocarPinDoDono, temPinParaConferir,
+} from "../lib/auth.ts";
+import {
+  LIMITE_CONTA, LIMITE_IP, ipDoPedido, tentar, limparTentativas, mensagemBloqueio,
+} from "../core/limite.ts";
+import { getSettings, nomeDaLoja } from "../lib/settings.ts";
+import { guardaSuporte } from "./suporte.ts";
+import { createBooking, cancelBooking, aplicarCredito } from "../lib/create-booking.ts";
 import {
   getBooking, listBookingsForDate, listBookingsForPet, caixaDoDia, resumoDoDia,
   canTransition, calcularComissao,
@@ -23,8 +28,6 @@ import { PLANO_CONFIG } from "../lib/plano-config.ts";
 import { ensureSeeded } from "../seed.ts";
 
 export const ownerRoutes = new Hono();
-
-const SHOP_DEFAULT = "Pet Shop Piloto";
 
 function todayISO(): string {
   return new Date().toISOString().slice(0, 10);
@@ -38,35 +41,81 @@ async function guard(c: Parameters<typeof requireOwner>[0]) {
 
 /* ---------- PIN do dono ---------- */
 
+// Sem token, o setup só cria o primeiro PIN do piloto (`default`), e só com
+// o segredo do suporte (header `x-facin-suporte`); sem ele, 404. Um pet shop
+// cadastrado cria o PIN logado na conta, com a senha (`/api/owner/pin`).
 ownerRoutes.post("/api/owner/setup", async (c) => {
+  const body = await c.req.json().catch(() => null) as { pin?: string; pin_atual?: string; senha?: string } | null;
+  const pin = String(body?.pin ?? "");
+  const dono = await requireOwner(c as never);
+  if (dono) return trocarPin(c, dono.tenant, pin, body);
   const tenant = tenantId(c);
-  const body = await c.req.json().catch(() => null) as { pin?: string } | null;
-  const result = await setupOwnerPin(c, tenant, String(body?.pin ?? ""));
-  if (!result.ok) {
-    const status = result.error?.includes("já criado") ? 409 : 400;
-    return c.json({ error: result.error }, status);
+  if (!c.req.header("x-facin-suporte")) {
+    return c.json({ error: "Pet shop não encontrado. Para criar o seu, faça o cadastro com e-mail e senha." }, 404);
   }
+  const negado = await guardaSuporte(c as never);
+  if (negado) return c.json({ error: negado.error }, negado.status === 401 ? 404 : negado.status);
+  const result = await setupOwnerPin(c as never, tenant, pin);
+  if (!result.ok) return c.json({ error: result.error }, result.status ?? 400);
   return c.json({ ok: true });
+});
+
+/**
+ * Cria ou troca o PIN do dono logado: pede o PIN atual ou a senha da conta
+ * (lib/auth.ts `trocarPinDoDono`), com limite de tentativas como o login.
+ * Devolve um token novo: os anteriores deixam de valer.
+ */
+async function trocarPin(
+  c: Parameters<typeof ipDoPedido>[0] & { json: (body: unknown, status?: number) => Response },
+  tenant: string,
+  pin: string,
+  body: { pin_atual?: string; senha?: string } | null,
+) {
+  const chaveConta = `pin:${tenant}`;
+  const espera = await tentar([[chaveConta, LIMITE_CONTA], [`ip:${ipDoPedido(c)}`, LIMITE_IP]]);
+  if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
+  const result = await trocarPinDoDono(tenant, pin, { pinAtual: body?.pin_atual, senha: body?.senha });
+  if (!result.ok) return c.json({ error: result.error }, result.status ?? 400);
+  await limparTentativas(chaveConta);
+  return c.json({ ok: true, token: result.token, tenant });
+}
+
+ownerRoutes.put("/api/owner/pin", async (c) => {
+  const dono = await requireOwner(c as never);
+  if (!dono) return c.json({ error: "Login necessário." }, 401);
+  const body = await c.req.json().catch(() => null) as { pin?: string; pin_atual?: string; senha?: string } | null;
+  return trocarPin(c as never, dono.tenant, String(body?.pin ?? ""), body);
 });
 
 ownerRoutes.post("/api/owner/login", async (c) => {
   const tenant = tenantId(c);
   const body = await c.req.json().catch(() => null) as { pin?: string } | null;
+  // Sem PIN para conferir (loja que não existe ou só com conta), não há o
+  // que adivinhar: responde sem gravar linha de tentativa.
+  if (!(await temPinParaConferir(tenant))) {
+    return c.json({ error: "Nenhum PIN criado para este pet shop." }, 401);
+  }
+  // Conta a tentativa ANTES de conferir o PIN (numa instrução só): 30
+  // pedidos em paralelo não passam de 5 conferências.
+  const chaveConta = `pin:${tenant}`;
+  const espera = await tentar([[chaveConta, LIMITE_CONTA], [`ip:${ipDoPedido(c)}`, LIMITE_IP]]);
+  if (espera > 0) return c.json({ error: mensagemBloqueio(espera) }, 429);
   const result = await loginOwnerPin(c, tenant, String(body?.pin ?? ""));
   if (!result.ok) return c.json({ error: result.error }, 401);
+  await limparTentativas(chaveConta);
   return c.json({ ok: true, token: result.token, tenant });
 });
 
 ownerRoutes.get("/api/owner/status", async (c) => {
   const tenant = tenantId(c);
   const hasPin = await ownerHasPin(c, tenant);
-  return c.json({ tenant, hasPin, accessConfigured: accessConfigured(c) });
+  return c.json({ tenant, hasPin });
 });
 
 ownerRoutes.get("/api/owner/me", async (c) => {
   const owner = await requireOwnerStrict(c);
   if (!owner) return c.json({ error: "Login necessário." }, 401);
-  return c.json({ tenant: owner.tenant, email: owner.email ?? null, iss: owner.iss ?? null });
+  return c.json({ tenant: owner.tenant, iss: owner.iss ?? null });
 });
 
 /* ---------- Plano e uso do mês ---------- */
@@ -86,7 +135,7 @@ ownerRoutes.get("/api/owner/resumo", async (c) => {
   const data = c.req.query("data") ?? todayISO();
   const resumo = await resumoDoDia(tenant, data);
   const settings = await getSettings(tenant);
-  return c.json({ ...resumo, shopName: settings.nome || (c.env?.FACIN_SHOP_NAME as string) || SHOP_DEFAULT });
+  return c.json({ ...resumo, shopName: await nomeDaLoja(tenant, settings, c.env as Record<string, unknown> | undefined) });
 });
 
 ownerRoutes.get("/api/owner/caixa", async (c) => {
@@ -117,9 +166,9 @@ ownerRoutes.get("/api/owner/agendamentos", async (c) => {
       `SELECT b.*, t.name as tutor_name, t.phone as tutor_phone,
               COALESCE(p.name, '') as pet_name, COALESCE(p.porte, '') as pet_porte,
               s.name as servico_name, st.name as profissional_name
-       FROM agendamentos b LEFT JOIN tutores t ON t.id = b.tutor_id
-       LEFT JOIN pets p ON p.id = b.pet_id
-       LEFT JOIN servicos s ON s.id = b.servico_id LEFT JOIN profissionais st ON st.id = b.profissional_id
+       FROM agendamentos b LEFT JOIN tutores t ON t.id = b.tutor_id AND t.tenant_id = b.tenant_id
+       LEFT JOIN pets p ON p.id = b.pet_id AND p.tenant_id = b.tenant_id
+       LEFT JOIN servicos s ON s.id = b.servico_id AND s.tenant_id = b.tenant_id LEFT JOIN profissionais st ON st.id = b.profissional_id AND st.tenant_id = b.tenant_id
        WHERE b.tenant_id = ? AND b.tutor_id = ? ORDER BY b.scheduled_date DESC, b.start_time DESC`,
       [tenant, tutorId],
     );
@@ -128,9 +177,9 @@ ownerRoutes.get("/api/owner/agendamentos", async (c) => {
       `SELECT b.*, t.name as tutor_name, t.phone as tutor_phone,
               COALESCE(p.name, '') as pet_name, COALESCE(p.porte, '') as pet_porte,
               s.name as servico_name, st.name as profissional_name
-       FROM agendamentos b LEFT JOIN tutores t ON t.id = b.tutor_id
-       LEFT JOIN pets p ON p.id = b.pet_id
-       LEFT JOIN servicos s ON s.id = b.servico_id LEFT JOIN profissionais st ON st.id = b.profissional_id
+       FROM agendamentos b LEFT JOIN tutores t ON t.id = b.tutor_id AND t.tenant_id = b.tenant_id
+       LEFT JOIN pets p ON p.id = b.pet_id AND p.tenant_id = b.tenant_id
+       LEFT JOIN servicos s ON s.id = b.servico_id AND s.tenant_id = b.tenant_id LEFT JOIN profissionais st ON st.id = b.profissional_id AND st.tenant_id = b.tenant_id
        WHERE b.tenant_id = ? ORDER BY b.scheduled_date DESC, b.start_time DESC LIMIT 200`,
       [tenant],
     );
@@ -146,7 +195,7 @@ ownerRoutes.get("/api/owner/agendamentos/:id", async (c) => {
   if (!booking) return c.json({ error: "Agendamento não encontrado." }, 404);
   const produtos = await query(
     `SELECT ap.*, p.name as produto_name FROM agendamento_produtos ap
-     LEFT JOIN produtos p ON p.id = ap.produto_id WHERE ap.tenant_id = ? AND ap.agendamento_id = ?`,
+     LEFT JOIN produtos p ON p.id = ap.produto_id AND p.tenant_id = ap.tenant_id WHERE ap.tenant_id = ? AND ap.agendamento_id = ?`,
     [tenant, booking.id],
   );
   return c.json({ ...booking, produtos });
@@ -198,7 +247,7 @@ ownerRoutes.post("/api/owner/agendamentos", async (c) => {
     return c.json({ error: result.error }, status);
   }
   const settings = await getSettings(tenant);
-  const shopName = (c.env?.FACIN_SHOP_NAME as string) || settings.nome || SHOP_DEFAULT;
+  const shopName = await nomeDaLoja(tenant, settings, c.env as Record<string, unknown> | undefined);
   const apt = await carregarAgendamentoFila(tenant, result.bookingId!);
   if (apt) await gerarFilaParaAgendamento(tenant, shopName, apt, settings.lembrete_janelas);
   return c.json({ ok: true, identifier: result.identifier }, 201);
@@ -256,6 +305,17 @@ ownerRoutes.post("/api/owner/agendamentos/:id/sinal-confirmado", async (c) => {
     [id, tenant],
   );
   return c.json({ ok: true });
+});
+
+// A agenda pública nunca gasta pacote nem assinatura (quem agenda só prova
+// que sabe o telefone): o dono confere o tutor e aplica o crédito aqui.
+ownerRoutes.post("/api/owner/agendamentos/:id/usar-credito", async (c) => {
+  if (!(await guard(c))) return c.json({ error: "Login necessário." }, 401);
+  const tenant = tenantId(c);
+  const result = await aplicarCredito(tenant, Number(c.req.param("id")));
+  if (!result.ok) return c.json({ error: result.error }, result.error === "Agendamento não encontrado." ? 404 : 400);
+  const updated = await getBooking(tenant, Number(c.req.param("id")));
+  return c.json({ ok: true, credito_origem: result.creditoOrigem, booking: updated });
 });
 
 ownerRoutes.post("/api/owner/agendamentos/:id/produtos", async (c) => {
@@ -363,13 +423,13 @@ ownerRoutes.get("/api/owner/pets", async (c) => {
   const rows = tutorId > 0
     ? await query(
         `SELECT p.*, t.name as tutor_name, t.phone as tutor_phone
-         FROM pets p JOIN tutores t ON t.id = p.tutor_id
+         FROM pets p JOIN tutores t ON t.id = p.tutor_id AND t.tenant_id = p.tenant_id
          WHERE p.tenant_id = ? AND p.tutor_id = ? ORDER BY p.name`,
         [tenant, tutorId],
       )
     : await query(
         `SELECT p.*, t.name as tutor_name, t.phone as tutor_phone
-         FROM pets p JOIN tutores t ON t.id = p.tutor_id
+         FROM pets p JOIN tutores t ON t.id = p.tutor_id AND t.tenant_id = p.tenant_id
          WHERE p.tenant_id = ? ORDER BY p.name`,
         [tenant],
       );
@@ -406,7 +466,7 @@ ownerRoutes.get("/api/owner/pets/:id", async (c) => {
   const tenant = tenantId(c);
   const pet = await get(
     `SELECT p.*, t.name as tutor_name, t.phone as tutor_phone
-     FROM pets p JOIN tutores t ON t.id = p.tutor_id
+     FROM pets p JOIN tutores t ON t.id = p.tutor_id AND t.tenant_id = p.tenant_id
      WHERE p.id = ? AND p.tenant_id = ?`,
     [Number(c.req.param("id")), tenant],
   );
@@ -511,7 +571,7 @@ ownerRoutes.get("/api/owner/tutores/:id/pacotes", async (c) => {
   const tenant = tenantId(c);
   const rows = await query(
     `SELECT pa.*, p.nome as pacote_nome FROM pacotes_tutores pa
-     LEFT JOIN pacotes p ON p.id = pa.pacote_id
+     LEFT JOIN pacotes p ON p.id = pa.pacote_id AND p.tenant_id = pa.tenant_id
      WHERE pa.tenant_id = ? AND pa.tutor_id = ? ORDER BY pa.comprado_em DESC`,
     [tenant, Number(c.req.param("id"))],
   );

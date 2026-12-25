@@ -91,8 +91,8 @@ export async function listarRetorno(tenant: string, retornoDias: number, hojeISO
             a.pet_id, COALESCE(p.name, '') as pet_name,
             MAX(a.scheduled_date) as ultima_visita
      FROM agendamentos a
-     JOIN tutores t ON t.id = a.tutor_id
-     LEFT JOIN pets p ON p.id = a.pet_id
+     JOIN tutores t ON t.id = a.tutor_id AND t.tenant_id = a.tenant_id
+     LEFT JOIN pets p ON p.id = a.pet_id AND p.tenant_id = a.tenant_id
      WHERE a.tenant_id = ? AND a.status = 'concluido'
        AND COALESCE(t.nao_receber_whatsapp, 0) = 0
      GROUP BY a.pet_id`,
@@ -149,8 +149,8 @@ export async function listarVacinasAlerta(
     `SELECT v.id, v.pet_id, v.nome, v.aplicada_em, v.proxima_dose,
             p.name as pet_name, p.tutor_id, t.name as tutor_name, t.phone as tutor_phone
      FROM vacinas v
-     JOIN pets p ON p.id = v.pet_id
-     JOIN tutores t ON t.id = p.tutor_id
+     JOIN pets p ON p.id = v.pet_id AND p.tenant_id = v.tenant_id
+     JOIN tutores t ON t.id = p.tutor_id AND t.tenant_id = p.tenant_id
      WHERE v.tenant_id = ? AND v.proxima_dose != ''
        AND COALESCE(t.nao_receber_whatsapp, 0) = 0
      ORDER BY v.proxima_dose ASC`,

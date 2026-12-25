@@ -1,48 +1,49 @@
 /**
- * Auth do dono — PIN (Fase 2) + conta (e-mail/senha) + Cloudflare Access.
+ * Auth do dono — token por tenant, segredo guardado no D1 (`owner_auth`).
  *
- * O PIN vive SÓ como hash (sal + SHA-256) na tabela `owner_auth` do D1.
- * O token de sessão é um JWT HMAC assinado SEMPRE com o `jwt_secret` da
- * linha `owner_auth` do tenant (ou FACIN_JWT_SECRET, quando configurado).
- * Cadastro e login de conta criam essa linha com pin_hash vazio se ela
- * ainda não existir — nunca se assina com segredo derivado do e-mail.
+ * Cada tenant tem uma linha em `owner_auth` com o segredo que assina o token
+ * dele e, quando o dono usa PIN, o hash do PIN (PBKDF2, core/cripto.ts).
+ * Contas de e-mail/senha ou Google têm a linha com `pin_hash` vazio.
  *
- * Sem PIN criado, o painel fica em modo piloto ABERTO (sem token) nas
- * rotas que usam `requireOwner`. Com PIN criado, as rotas do dono
- * exigem o token — exceto o login e o setup.
+ * Não existe modo aberto: sem token válido do próprio tenant, as rotas do
+ * dono respondem 401, mesmo que o pet shop ainda não tenha PIN. Também não
+ * existe mais Cloudflare Access nem PIN/segredo global por variável de
+ * ambiente (FACIN_OWNER_PIN/FACIN_JWT_SECRET): um PIN do Worker valeria para
+ * todos os pet shops, e o Access aceitava o tenant de qualquer header.
  *
- * O JWT do Access válido vale como login do dono (plano A): quando
- * CF_ACCESS_TEAM_DOMAIN + CF_ACCESS_AUD estão configurados e o header
- * `CF-Access-JWT-Assertion` é válido, as guardas aceitam sem PIN.
- * Com CF_ACCESS_AUD="PREENCHER_APOS_ACCESS" (placeholder, aplicação
- * ainda não criada), o Access conta como não configurado.
- *
- * `requireOwnerStrict` é para `/api/owner/*`: aceita QUALQUER credencial
- * válida — (a) JWT do Cloudflare Access, quando configurado e presente;
- * OU (b) token do dono (sessão de conta e-mail/senha ou sessão de PIN),
- * validado com o jwt_secret da linha owner_auth do tenant. Sem
- * credencial válida é 401. Nunca modo piloto aberto nestas rotas quando
- * o Access está configurado. O Access é o portão das páginas; o login
- * do produto sustenta o painel sozinho.
+ * O token só vale se foi assinado com o `jwt_secret` do tenant e traz esse
+ * tenant no claim.
  */
 import { get, run } from "../db.ts";
-import { signOwnerToken, verifyOwnerToken, hashPin, verifyPin, isValidPin, generateJwtSecret, parseOwnerTokenPayload } from "./owner-crypto.ts";
-import { verifyAccessRequest } from "./access.ts";
-import { tenantId } from "./tenancy.ts";
+import { signOwnerToken, verifyOwnerToken, hashPin, verifyPin, hashLegado, isValidPin, isValidPinNovo, generateJwtSecret } from "../core/cripto.ts";
+import { DEFAULT_TENANT } from "./tenancy.ts";
+
+/**
+ * Lê o claim `tenant` do token SEM verificar a assinatura: serve só para
+ * escolher qual segredo conferir. A verificação de verdade é a do
+ * `verifyOwnerToken` logo depois.
+ */
+function tenantDoToken(token: string): string | null {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return null;
+    const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bin = atob(b64 + "=".repeat((4 - (b64.length % 4)) % 4));
+    const data = JSON.parse(new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)))) as { tenant?: unknown };
+    return typeof data.tenant === "string" ? data.tenant : null;
+  } catch {
+    return null;
+  }
+}
 
 export interface OwnerClaims {
   tenant: string;
-  email?: string;
   iss?: string;
 }
 
-export interface OwnerAuth {
-  token: string;
-  tenant: string;
-  email?: string;
-}
+export { isValidPin, isValidPinNovo };
 
-export { isValidPin };
+const ERRO_PIN_NOVO = "PIN inválido. Use de 6 a 8 dígitos.";
 
 interface OwnerAuthRow {
   pin_hash: string;
@@ -60,7 +61,8 @@ async function getOwnerAuth(tenant: string): Promise<OwnerAuthRow | null> {
 /**
  * Garante a linha `owner_auth` do tenant com um jwt_secret estável.
  * pin_hash vazio = conta sem PIN de painel (login por e-mail/senha ok).
- * Idempotente: se a linha já existe, devolve o segredo atual.
+ * Idempotente: se a linha já existe, devolve o segredo atual. Só é chamada
+ * por quem já provou ser o dono (cadastro, login da conta, Google).
  */
 export async function ensureOwnerAuth(tenant: string): Promise<string> {
   const existing = await getOwnerAuth(tenant);
@@ -74,40 +76,16 @@ export async function ensureOwnerAuth(tenant: string): Promise<string> {
   return row?.jwt_secret ?? secret;
 }
 
-/** Segredo usado para assinar/verificar o token da conta ou do PIN. */
-export async function ownerJwtSecret(
-  c: { env?: Record<string, unknown> },
-  tenant: string,
-): Promise<string> {
-  return envSecret(c) ?? await ensureOwnerAuth(tenant);
+/** Segredo que assina o token da conta ou do PIN: sempre o do próprio tenant. */
+export async function ownerJwtSecret(_c: unknown, tenant: string): Promise<string> {
+  return ensureOwnerAuth(tenant);
 }
 
-function envSecret(c: { env?: Record<string, unknown> }): string | null {
-  const env = c.env?.FACIN_JWT_SECRET;
-  return typeof env === "string" && env.length >= 16 ? env : null;
-}
-
-function envPin(c: { env?: Record<string, unknown> }): string | null {
-  const env = c.env?.FACIN_OWNER_PIN;
-  return typeof env === "string" && isValidPin(env) ? env : null;
-}
-
-/** O tenant já tem PIN (no D1 ou na env)? Uma linha de owner_auth com
- * pin_hash vazio (criada só para guardar o segredo da conta do tenant)
- * NÃO conta como PIN. */
-export async function ownerHasPin(c: { env?: Record<string, unknown> }, tenant: string): Promise<boolean> {
-  if (envPin(c)) return true;
+/** O tenant já tem PIN? Uma linha de owner_auth com pin_hash vazio (conta
+ * de e-mail/Google) NÃO conta como PIN. */
+export async function ownerHasPin(_c: unknown, tenant: string): Promise<boolean> {
   const row = await getOwnerAuth(tenant);
   return row !== null && row.pin_hash !== "";
-}
-
-export function accessConfigured(c: { env?: Record<string, unknown> }): boolean {
-  const team = c.env?.CF_ACCESS_TEAM_DOMAIN;
-  const aud = c.env?.CF_ACCESS_AUD;
-  return (
-    typeof team === "string" && team.length > 0 &&
-    typeof aud === "string" && aud.length > 0 && !aud.startsWith("PREENCHER_")
-  );
 }
 
 /** Tenant explícito na URL (?tenant=) ou no header x-facin-tenant. */
@@ -123,142 +101,172 @@ function explicitRequestTenant(c: {
   return null;
 }
 
-/** Cria o PIN do dono (só a primeira vez; segunda tentativa dá 409). */
+/**
+ * Segredo do suporte (`FACIN_SUPORTE_TOKEN`) no header `x-facin-suporte`,
+ * comparado em tempo constante. Sem o segredo no Worker, nunca confere.
+ */
+export function suporteConfere(c: { env?: Record<string, unknown>; req?: { header?: (name: string) => string | undefined } }): boolean {
+  const segredo = String(c.env?.FACIN_SUPORTE_TOKEN ?? "");
+  const enviado = c.req?.header?.("x-facin-suporte") ?? "";
+  if (!segredo || !enviado) return false;
+  const a = new TextEncoder().encode(enviado);
+  const b = new TextEncoder().encode(segredo);
+  let diff = a.length ^ b.length;
+  for (let i = 0; i < Math.max(a.length, b.length); i++) diff |= (a[i] ?? 0) ^ (b[i] ?? 0);
+  return diff === 0;
+}
+
+/**
+ * Primeiro PIN do tenant piloto (`default`): só com o segredo do suporte
+ * (`suporteConfere`) e só enquanto o piloto não tem PIN. Antes, numa
+ * instalação sem nenhuma linha em `owner_auth`, o primeiro visitante criava
+ * o PIN do piloto. Pet shops de verdade nascem no cadastro já com a linha
+ * criada e criam o PIN logados (`trocarPinDoDono`).
+ * `status` 404 quando o pedido não pode criar PIN por aqui, 409 quando o
+ * piloto já tem PIN, 400 quando o PIN é inválido.
+ */
 export async function setupOwnerPin(
-  c: { env?: Record<string, unknown> },
+  c: Parameters<typeof suporteConfere>[0],
   tenant: string,
   pin: string,
-): Promise<{ ok: boolean; error?: string }> {
-  if (!isValidPin(pin)) return { ok: false, error: "PIN inválido. Use de 4 a 8 dígitos." };
-  const existing = await getOwnerAuth(tenant);
-  if (existing?.pin_hash) return { ok: false, error: "PIN já criado para este pet shop." };
-  if (envPin(c)) return { ok: false, error: "PIN já criado para este pet shop." };
-  const secret = existing?.jwt_secret || generateJwtSecret();
+): Promise<{ ok: boolean; status?: 400 | 404 | 409; error?: string }> {
+  if (tenant !== DEFAULT_TENANT || !suporteConfere(c)) {
+    return { ok: false, status: 404, error: "Pet shop não encontrado. Para criar o seu, faça o cadastro com e-mail e senha." };
+  }
+  if (await ownerHasPin(c, tenant)) return { ok: false, status: 409, error: "PIN já criado para este pet shop — entre com o PIN." };
+  if (!isValidPinNovo(pin)) return { ok: false, status: 400, error: ERRO_PIN_NOVO };
+  await definirAcessoPeloSuporte(tenant, pin);
+  return { ok: true };
+}
+
+/**
+ * O suporte cria ou troca o PIN de um pet shop (o piloto, ou quem ficou sem
+ * entrar). Troca também o `jwt_secret`: todo token emitido antes para este
+ * pet shop deixa de valer.
+ */
+export async function definirAcessoPeloSuporte(
+  tenant: string,
+  pin: string,
+): Promise<{ ok: boolean; status?: 400; error?: string }> {
+  if (!isValidPinNovo(pin)) return { ok: false, status: 400, error: ERRO_PIN_NOVO };
   await run(
     `INSERT INTO owner_auth (tenant_id, pin_hash, jwt_secret) VALUES (?, ?, ?)
-     ON CONFLICT(tenant_id) DO UPDATE SET pin_hash = excluded.pin_hash, updated_at = datetime('now')`,
-    [tenant, await hashPin(pin), secret],
+     ON CONFLICT(tenant_id) DO UPDATE SET pin_hash = excluded.pin_hash, jwt_secret = excluded.jwt_secret, updated_at = datetime('now')`,
+    [tenant, await hashPin(pin), generateJwtSecret()],
   );
   return { ok: true };
 }
 
-/** Valida o PIN e devolve o token de sessão (24h). */
+/**
+ * Cria ou troca o PIN do dono já logado. Só o token não basta (ele pode ter
+ * vazado, ou ter saído de um PIN plantado pelas falhas antigas):
+ *  - já existe PIN: pede o PIN atual ou a senha da conta;
+ *  - ainda não há PIN e a conta tem senha: pede a senha;
+ *  - conta só do Google, sem PIN: o token basta (não há o que conferir).
+ * O PIN novo tem de 6 a 8 dígitos. Troca também o `jwt_secret` (todo token
+ * anterior deixa de valer) e devolve um token novo para quem trocou.
+ */
+export async function trocarPinDoDono(
+  tenant: string,
+  pinNovo: string,
+  comprovante: { pinAtual?: string; senha?: string },
+): Promise<{ ok: boolean; status?: 400 | 401; error?: string; token?: string }> {
+  if (!isValidPinNovo(pinNovo)) return { ok: false, status: 400, error: ERRO_PIN_NOVO };
+  const row = await getOwnerAuth(tenant);
+  if (!row) return { ok: false, status: 401, error: "Login necessário." };
+  const conta = await get<{ senha_hash: string }>(
+    "SELECT senha_hash FROM tenant_contas WHERE tenant_id = ? AND senha_hash <> '' LIMIT 1", [tenant],
+  ).catch(() => null);
+  if (row.pin_hash || conta) {
+    const pinAtual = String(comprovante.pinAtual ?? "");
+    const senha = String(comprovante.senha ?? "");
+    let confere = false;
+    if (row.pin_hash && pinAtual && isValidPin(pinAtual)) confere = await verifyPin(pinAtual, row.pin_hash);
+    if (!confere && senha && conta) confere = await verifyPin(senha, conta.senha_hash);
+    if (!confere) {
+      return {
+        ok: false, status: 401,
+        error: row.pin_hash ? "Informe o PIN atual ou a senha da conta." : "Informe a senha da conta para criar o PIN.",
+      };
+    }
+  }
+  const segredo = generateJwtSecret();
+  const res = await run(
+    "UPDATE owner_auth SET pin_hash = ?, jwt_secret = ?, updated_at = datetime('now') WHERE tenant_id = ? AND pin_hash = ?",
+    [await hashPin(pinNovo), segredo, tenant, row.pin_hash],
+  );
+  // Outro pedido trocou no meio: este não vale.
+  if (!res.changes) return { ok: false, status: 401, error: "O PIN mudou enquanto você trocava — entre de novo." };
+  return { ok: true, token: await signOwnerToken(segredo, tenant, 24 * 60 * 60) };
+}
+
+/** O pet shop tem PIN para conferir? (Sem PIN, o login nem conta tentativa por loja.) */
+export async function temPinParaConferir(tenant: string): Promise<boolean> {
+  const row = await getOwnerAuth(tenant);
+  return !!row?.pin_hash;
+}
+
+/** Valida o PIN e devolve o token de sessão (24h). Hash antigo é refeito em PBKDF2. */
 export async function loginOwnerPin(
-  c: { env?: Record<string, unknown> },
+  _c: unknown,
   tenant: string,
   pin: string,
 ): Promise<{ ok: boolean; token?: string; error?: string }> {
   if (!isValidPin(pin)) return { ok: false, error: "PIN inválido." };
-  const env = envPin(c);
-  if (env) {
-    if (pin !== env) return { ok: false, error: "PIN incorreto." };
-    const secret = await ownerJwtSecret(c, tenant);
-    return { ok: true, token: await signOwnerToken(secret, tenant, 24 * 60 * 60) };
-  }
   const row = await getOwnerAuth(tenant);
   if (!row || !row.pin_hash) return { ok: false, error: "Nenhum PIN criado para este pet shop." };
   if (!(await verifyPin(pin, row.pin_hash))) {
     return { ok: false, error: "PIN incorreto." };
   }
-  const secret = envSecret(c) ?? row.jwt_secret;
-  return { ok: true, token: await signOwnerToken(secret, tenant, 24 * 60 * 60) };
+  if (hashLegado(row.pin_hash)) {
+    await run("UPDATE owner_auth SET pin_hash = ?, updated_at = datetime('now') WHERE tenant_id = ?", [await hashPin(pin), tenant])
+      .catch(() => undefined);
+  }
+  return { ok: true, token: await signOwnerToken(row.jwt_secret, tenant, 24 * 60 * 60) };
 }
 
+type ContextoDono = {
+  env?: Record<string, unknown>;
+  req?: { header?: (name: string) => string | undefined; query?: (name: string) => string | undefined | null };
+  set?: (key: string, value: unknown) => void;
+};
+
 /**
- * Valida só o Bearer do dono (conta ou PIN). Sem modo piloto.
- * O tenant do claim precisa bater com o tenant explícito da requisição
- * (header/query); sem tenant explícito, vale o claim do token.
+ * Valida o Bearer do dono (conta ou PIN). O token só vale se foi assinado
+ * com o `jwt_secret` do tenant do claim; com tenant explícito no pedido
+ * (header/query), o claim tem de ser igual a ele. Sem tenant explícito, o
+ * pedido passa a ser do tenant do token.
  */
-async function verifyOwnerBearer(
-  c: {
-    env?: Record<string, unknown>;
-    req?: { header?: (name: string) => string | undefined; query?: (name: string) => string | undefined | null };
-    set?: (key: string, value: unknown) => void;
-  },
-): Promise<OwnerClaims | null> {
+async function verifyOwnerBearer(c: ContextoDono): Promise<OwnerClaims | null> {
   const auth = c.req?.header?.("authorization") ?? "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
+  const token = auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
   if (!token) return null;
-  const payload = parseOwnerTokenPayload(token);
-  if (!payload?.tenant) return null;
+  const tenant = tenantDoToken(token);
+  if (!tenant) return null;
   const explicit = explicitRequestTenant(c);
-  if (explicit && explicit !== payload.tenant) return null;
-  const tenant = payload.tenant;
+  if (explicit && explicit !== tenant) return null;
   const row = await getOwnerAuth(tenant);
-  const secret = envSecret(c) ?? row?.jwt_secret ?? null;
-  if (!secret) return null;
-  const valid = await verifyOwnerToken(token, secret, tenant);
-  if (!valid) return null;
+  if (!row?.jwt_secret) return null;
+  if (!(await verifyOwnerToken(token, row.jwt_secret, tenant))) return null;
   try { c.set?.("tenantId", tenant); } catch { /* contexto sem Variables */ }
-  return { tenant, iss: "pin" };
+  return { tenant, iss: "facin" };
 }
 
 /**
  * Valida o token do dono de um pedido. Devolve os claims ou null.
- * Ordem: JWT do Access (plano A) -> token da conta/PIN -> modo piloto
- * aberto (só quando não há PIN nem Access configurado).
+ * Não há modo aberto: sem token válido do próprio tenant, null, mesmo que
+ * o pet shop ainda não tenha PIN.
  */
-export async function verifyOwner(
-  c: {
-    env?: Record<string, unknown>;
-    req?: { header?: (name: string) => string | undefined; query?: (name: string) => string | undefined | null };
-    set?: (key: string, value: unknown) => void;
-  },
-): Promise<OwnerClaims | null> {
-  const access = await verifyAccessRequest(c);
-  if (access) {
-    const tenant = tenantId(c);
-    return { tenant, email: access.email, iss: access.iss };
-  }
-  const bearer = await verifyOwnerBearer(c);
-  if (bearer) return bearer;
-  const tenant = tenantId(c);
-  const auth = c.req?.header?.("authorization") ?? "";
-  const token = auth.startsWith("Bearer ") ? auth.slice(7) : "";
-  if (token) return null;
-  if (accessConfigured(c)) return null;
-  if (await ownerHasPin(c, tenant)) return null;
-  return { tenant };
+export async function verifyOwner(c: ContextoDono): Promise<OwnerClaims | null> {
+  return verifyOwnerBearer(c);
 }
 
-/** Guarda de rota do dono: sem login válido, 401. */
-export async function requireOwner(
-  c: {
-    env?: Record<string, unknown>;
-    req?: { header?: (name: string) => string | undefined; query?: (name: string) => string | undefined | null };
-    set?: (key: string, value: unknown) => void;
-  },
-): Promise<OwnerClaims | null> {
+/** Guarda de rota do dono: sem login válido, null (a rota responde 401). */
+export async function requireOwner(c: ContextoDono): Promise<OwnerClaims | null> {
   return verifyOwner(c);
 }
 
-/**
- * Guarda de `/api/owner/*`: Access JWT válido OU token do dono
- * (conta/PIN) válido. Sem credencial → null (401). Com Access
- * configurado, nunca modo piloto. Sem Access, piloto só se não há PIN
- * (comportamento histórico das fases 1–2).
- */
-export async function requireOwnerStrict(
-  c: {
-    env?: Record<string, unknown>;
-    req?: { header?: (name: string) => string | undefined; query?: (name: string) => string | undefined | null };
-    set?: (key: string, value: unknown) => void;
-  },
-): Promise<OwnerClaims | null> {
-  const access = await verifyAccessRequest(c);
-  if (access) {
-    const tenant = tenantId(c);
-    return { tenant, email: access.email, iss: access.iss };
-  }
-  const bearer = await verifyOwnerBearer(c);
-  if (bearer) return bearer;
-  if (accessConfigured(c)) return null;
-  const tenant = tenantId(c);
-  if (await ownerHasPin(c, tenant)) return null;
-  return { tenant };
-}
-
-/** Decodifica o token (sem verificar) para ler o tenant — usado no login Google. */
-export function parseOwnerToken(token: string): { tenant?: string; email?: string } | null {
-  return parseOwnerTokenPayload(token);
+/** Guarda das rotas `/api/owner/*`. Mesma regra de `requireOwner`. */
+export async function requireOwnerStrict(c: ContextoDono): Promise<OwnerClaims | null> {
+  return verifyOwner(c);
 }
