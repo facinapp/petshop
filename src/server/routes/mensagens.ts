@@ -24,7 +24,7 @@ mensagensRoutes.get("/api/mensagens", async (c) => {
   const tenant = tenantId(c);
   const rows = await query(
     `SELECT m.*, COUNT(e.id) as envios, SUM(CASE WHEN e.status = 'enviado' THEN 1 ELSE 0 END) as enviados
-     FROM mensagens_agendadas m LEFT JOIN mensagem_envios e ON e.mensagem_id = m.id
+     FROM mensagens_agendadas m LEFT JOIN mensagem_envios e ON e.mensagem_id = m.id AND e.tenant_id = m.tenant_id
      WHERE m.tenant_id = ? GROUP BY m.id ORDER BY m.created_at DESC`,
     [tenant],
   );
@@ -77,7 +77,7 @@ mensagensRoutes.get("/api/mensagens/:id", async (c) => {
   const envios = await query(
     `SELECT e.*, t.name as tutor_name, t.phone as tutor_phone,
             COALESCE((SELECT name FROM pets WHERE tutor_id = t.id AND tenant_id = t.tenant_id ORDER BY id LIMIT 1), '') as pet_name
-     FROM mensagem_envios e LEFT JOIN tutores t ON t.id = e.tutor_id
+     FROM mensagem_envios e LEFT JOIN tutores t ON t.id = e.tutor_id AND t.tenant_id = e.tenant_id
      WHERE e.tenant_id = ? AND e.mensagem_id = ? ORDER BY t.name`,
     [tenant, Number(c.req.param("id"))],
   );

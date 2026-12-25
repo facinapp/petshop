@@ -74,10 +74,10 @@ const BOOKING_SELECT = `
          COALESCE(p.name, '') as pet_name, COALESCE(p.porte, '') as pet_porte,
          s.name as servico_name, st.name as profissional_name
   FROM agendamentos b
-  LEFT JOIN tutores t ON t.id = b.tutor_id
-  LEFT JOIN pets p ON p.id = b.pet_id
-  LEFT JOIN servicos s ON s.id = b.servico_id
-  LEFT JOIN profissionais st ON st.id = b.profissional_id
+  LEFT JOIN tutores t ON t.id = b.tutor_id AND t.tenant_id = b.tenant_id
+  LEFT JOIN pets p ON p.id = b.pet_id AND p.tenant_id = b.tenant_id
+  LEFT JOIN servicos s ON s.id = b.servico_id AND s.tenant_id = b.tenant_id
+  LEFT JOIN profissionais st ON st.id = b.profissional_id AND st.tenant_id = b.tenant_id
 `;
 
 export async function getBooking(tenant: string, id: number): Promise<BookingRow | null> {
@@ -131,7 +131,7 @@ export interface CaixaRow {
 export async function caixaDoDia(tenant: string, dateISO: string): Promise<CaixaRow> {
   const concluidos = await query<{ total: number; forma_pagamento: string; profissional_id: number; profissional_name: string; comissao_valor: number }>(
     `SELECT b.total, b.forma_pagamento, b.profissional_id, COALESCE(st.name, '') as profissional_name, b.comissao_valor
-     FROM agendamentos b LEFT JOIN profissionais st ON st.id = b.profissional_id
+     FROM agendamentos b LEFT JOIN profissionais st ON st.id = b.profissional_id AND st.tenant_id = b.tenant_id
      WHERE b.tenant_id = ? AND b.scheduled_date = ? AND b.status = 'concluido'`,
     [tenant, dateISO],
   );

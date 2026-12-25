@@ -1,4 +1,4 @@
-/** Tela Ajustes — horários, antecedência, lembretes, sinal e assinatura. */
+/** Tela Ajustes — horários, antecedência, lembretes, sinal e Pix, assinatura. */
 import { useEffect, useState } from "preact/hooks";
 import { api } from "../api";
 import { ErrBanner, ErrorState, LoadingSkeleton, OkBanner, ScreenHeader } from "./ui/states";
@@ -24,6 +24,9 @@ interface Settings {
   assinatura_preco: number;
   assinatura_banhos_mes: number;
   assinatura_ativo: boolean;
+  pix_chave: string;
+  pix_nome: string;
+  pix_cidade: string;
   dias_semana: string[];
 }
 
@@ -199,6 +202,31 @@ export function SettingsView() {
           />
         </div>
       )}
+      <p style={{ color: "var(--color-text-muted)", margin: "16px 0 8px", fontSize: 14 }}>
+        O sinal cai na chave Pix do pet shop. Sem chave, a agenda não mostra Pix.
+      </p>
+      <label class="label" htmlFor="cfg-pix-chave">Chave Pix (CPF/CNPJ só números, celular com +55, e-mail ou chave aleatória)</label>
+      <input
+        id="cfg-pix-chave" class="field" autoComplete="off" maxLength={77}
+        value={settings.pix_chave ?? ""}
+        onInput={(e) => setSettings({ ...settings, pix_chave: (e.target as HTMLInputElement).value })}
+      />
+      <div style={{ marginTop: 12 }}>
+        <label class="label" htmlFor="cfg-pix-nome">Nome de quem recebe</label>
+        <input
+          id="cfg-pix-nome" class="field" maxLength={25}
+          value={settings.pix_nome ?? ""}
+          onInput={(e) => setSettings({ ...settings, pix_nome: (e.target as HTMLInputElement).value })}
+        />
+      </div>
+      <div style={{ marginTop: 12 }}>
+        <label class="label" htmlFor="cfg-pix-cidade">Cidade</label>
+        <input
+          id="cfg-pix-cidade" class="field" maxLength={15}
+          value={settings.pix_cidade ?? ""}
+          onInput={(e) => setSettings({ ...settings, pix_cidade: (e.target as HTMLInputElement).value })}
+        />
+      </div>
 
       <h3 style={{ fontSize: 18, margin: "24px 0 12px" }}>Assinatura de banhos</h3>
       <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer", marginBottom: 12 }}>

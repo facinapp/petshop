@@ -91,10 +91,10 @@ export async function carregarAgendamentoFila(tenant: string, agendamentoId: num
             COALESCE(s.name, '') as servico_name,
             COALESCE(p.name, '') as pet_name
      FROM agendamentos a
-     LEFT JOIN tutores t ON t.id = a.tutor_id
-     LEFT JOIN pets p ON p.id = a.pet_id
-     LEFT JOIN profissionais pr ON pr.id = a.profissional_id
-     LEFT JOIN servicos s ON s.id = a.servico_id
+     LEFT JOIN tutores t ON t.id = a.tutor_id AND t.tenant_id = a.tenant_id
+     LEFT JOIN pets p ON p.id = a.pet_id AND p.tenant_id = a.tenant_id
+     LEFT JOIN profissionais pr ON pr.id = a.profissional_id AND pr.tenant_id = a.tenant_id
+     LEFT JOIN servicos s ON s.id = a.servico_id AND s.tenant_id = a.tenant_id
      WHERE a.id = ? AND a.tenant_id = ?`,
     [agendamentoId, tenant],
   );
@@ -180,9 +180,9 @@ export async function listarFila(tenant: string): Promise<FilaItem[]> {
             t.name as tutor_name, t.phone as tutor_phone,
             COALESCE(p.name, '') as pet_name
      FROM lembretes_fila f
-     JOIN agendamentos a ON a.id = f.agendamento_id
-     LEFT JOIN tutores t ON t.id = a.tutor_id
-     LEFT JOIN pets p ON p.id = a.pet_id
+     JOIN agendamentos a ON a.id = f.agendamento_id AND a.tenant_id = f.tenant_id
+     LEFT JOIN tutores t ON t.id = a.tutor_id AND t.tenant_id = a.tenant_id
+     LEFT JOIN pets p ON p.id = a.pet_id AND p.tenant_id = a.tenant_id
      WHERE f.tenant_id = ? AND f.status IN ('pendente', 'enviado')
      ORDER BY f.enviar_apos ASC, f.id ASC`,
     [tenant],
