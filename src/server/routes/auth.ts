@@ -10,8 +10,9 @@
  *   - POST /api/auth/google: id_token do Google (GIS), conferido no Google
  *     (core/google.ts: assinatura, aud, iss, exp, e-mail verificado) ->
  *     conta só por google_sub, e só se o e-mail verificado é o da conta
- *     (id plantado pelo código antigo: 409); e-mail que já tem conta sem
- *     este Google dá 409 (entrar com a senha). Cria o tenant quando é a primeira vez.
+ *     (id plantado pelo código antigo: 409); e-mail que já tem conta com
+ *     senha e sem este Google dá 409 (entrar com a senha); conta sem senha
+ *     e sem Google ligado é ligada ao Google que provou o e-mail. Cria o tenant quando é a primeira vez.
  *     Sem GOOGLE_CLIENT_ID, 503.
  *   - POST /api/auth/slug: troca o endereço do tenant uma vez só, antes do
  *     plano pago, movendo TODAS as tabelas do tenant.
@@ -175,10 +176,25 @@ authRoutes.post("/api/auth/google", async (c) => {
     const token = await issueToken(c, conta.tenant_id);
     return c.json({ ok: true, token, tenant: conta.tenant_id });
   }
-  const porEmail = await get<{ tenant_id: string }>(
-    "SELECT tenant_id FROM tenant_contas WHERE email = ?", [claims.email.trim().toLowerCase()],
+  const porEmail = await get<{ tenant_id: string; senha_hash: string; google_sub: string }>(
+    "SELECT tenant_id, senha_hash, google_sub FROM tenant_contas WHERE email = ?", [claims.email.trim().toLowerCase()],
   );
   if (porEmail) {
+    // Conta sem senha e sem Google ligado (conta do Google cujo id foi zerado
+    // no roteiro de produção, ou criada pelo Access antigo): o e-mail acabou
+    // de ser provado pelo Google, então liga a este Google e entra. Conta
+    // com senha nunca é ligada por aqui.
+    if (!porEmail.senha_hash && !porEmail.google_sub) {
+      const ligou = await run(
+        "UPDATE tenant_contas SET google_sub = ? WHERE email = ? AND senha_hash = '' AND google_sub = ''",
+        [claims.sub, claims.email.trim().toLowerCase()],
+      );
+      if (ligou.changes) {
+        await ensureOwnerAuth(porEmail.tenant_id);
+        const token = await issueToken(c, porEmail.tenant_id);
+        return c.json({ ok: true, token, tenant: porEmail.tenant_id });
+      }
+    }
     return c.json({ error: "Este e-mail já tem conta com senha. Entre com e-mail e senha." }, 409);
   }
   // Primeira entrada pelo Google cria o pet shop: conta como cadastro.

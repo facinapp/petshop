@@ -87,6 +87,16 @@ test("google: id plantado na conta da vítima + Google verdadeiro do atacante (o
   const dona = await req("POST", "/api/auth/google", { id_token: `sub-da-dona|${vitima.email.toUpperCase()}` });
   assert.equal(dona.status, 200, JSON.stringify(dona.body));
   assert.equal(dona.body.tenant, vitima.tenant);
+  // Depois do roteiro (google_sub zerado), a conta só do Google volta a entrar
+  // pelo Google que prova o e-mail; outro e-mail não; a conta com senha segue 409.
+  sqlite.prepare("INSERT INTO tenants (tenant_id, nome) VALUES ('so-google', 'Só Google')").run();
+  sqlite.prepare("INSERT INTO tenant_contas (tenant_id, email, nome, senha_hash, google_sub) VALUES ('so-google', 'sogoogle@gmail.com', 'Só Google', '', '')").run();
+  assert.equal((await req("POST", "/api/auth/google", { id_token: "sub-outro|outro@gmail.com" })).status, 201);
+  const volta = await req("POST", "/api/auth/google", { id_token: "sub-sogoogle|sogoogle@gmail.com" });
+  assert.equal(volta.status, 200, JSON.stringify(volta.body));
+  assert.equal(volta.body.tenant, "so-google");
+  sqlite.prepare("UPDATE tenant_contas SET google_sub = '' WHERE email = ?").run(vitima.email);
+  assert.equal((await req("POST", "/api/auth/google", { id_token: `sub-novo|${vitima.email}` })).status, 409);
 });
 
 test("PIN: novo tem 6 a 8 dígitos; trocar pede o PIN atual ou a senha e derruba os tokens antigos; PIN antigo de 4 ainda entra", async () => {
